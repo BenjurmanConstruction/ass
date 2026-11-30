@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v41**.
+- Latest release: **v42**.
 
 ## Standing rules
 
@@ -372,6 +372,19 @@ player name and uninstall.
   - Block x −88..−58, z −58..−40, facing Back Street; four bays (`CasinoCity.BAYS`) with sign 33 GARAGE. Spot "garage" buys it for 5,000 FC (flag `own:garage`).
   - `world.garageSave()` / `loadGarage()`: the Activity saves the bay contents to Prefs `casinoGarage` whenever they change (checked every 90 frames) and reloads them at start, nose out.
   - Test: `tools/claude-mode/TGarage` (save, reload, match).
+
+### v42: full-screen candlestick chart
+- **`FullChartActivity`** (fullSensor orientation; it handles rotation itself so the view keeps its place).
+  - Opened by the ⤢ button next to "Look up" on ChartActivity, or by turning the phone sideways while ChartActivity is open (`OrientationEventListener`; 65–115° or 245–295° held 450 ms, re-armed once back upright).
+  - Top bar: back, symbol + price + day change (vs yesterday's regular close), bar chips 1m / 5m / 15m / 1h / D / W / M, Pre/Post toggle (intraday only), style picker (Candles / Hollow / Line / Area), indicator picker (Volume, VWAP, MA 9 / 20 / 50 / 200).
+  - Prefs: `fcBar`, `fcType`, `fcInd`, `fcExt`.
+  - Refreshes every 30 s (intraday) or 120 s, keeping your place, and follows the newest bar if you're at the right edge.
+  - **Gestures:** pinch zooms around your fingers, drag or fling scrolls back, double-tap jumps to now, press and hold gives a crosshair (date/time tag, price tag, O/H/L/C, change and indicator values in the legend), tap clears it. Rotating keeps the candle size, so landscape shows about twice as many bars.
+- **`FullChart`** (no Android): the math (`sma`, VWAP reset each exchange day, `inSession` from the regular session in exchange time, yesterday's close, `niceStep`) and all drawing through a `Pen` interface.
+  - Candles are green 0xFF22C55E / red 0xFFEF4444, wick ≈ 14% of spacing, body 72%; extended-hours candles are dimmer and their background shaded.
+  - Volume bars take 18% of the height under the price. Day separators on intraday charts; last-price dotted line with a tag on the axis; legend shows PRE-MARKET / AFTER HOURS.
+- **`MarketData.fetchBars(symbol, bar, extended)`:** 1m (5d), 5m (1mo), 15m (1mo), 60m (6mo), 1d (5y), 1wk (10y), 1mo (max), enough history for a 200 MA. Series gains `gmtOffset`, `sesStart`, `sesEnd` (regular hours in exchange minutes).
+- **Off-device checks:** `tools/chart-preview/ChartPreview` (Java2D pen with fake 5-day pre/post data, renders any size) and `TChart` (session count, VWAP resets, MA200 start, grid steps). Compile them against a MarketData stub that has just Series and `intraday()`.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

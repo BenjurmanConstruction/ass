@@ -115,6 +115,10 @@ final class MarketData {
         /** Start and end of the regular trading session (epoch ms), or 0 if unknown. */
         long regStart;
         long regEnd;
+        /** The exchange's offset from UTC (seconds), and its regular session as minutes after
+         * local midnight (both -1 when it trades round the clock or it's unknown). */
+        int gmtOffset;
+        int sesStart = -1, sesEnd = -1;
 
         boolean ok() {
             return values.length >= 2 && !Double.isNaN(last);
@@ -234,14 +238,37 @@ final class MarketData {
         s.low = lo;
     }
 
+    /** The full chart's bar sizes, and how much history each loads (enough for a 200 MA). */
+    static final String[] BAR_LABELS = {"1m", "5m", "15m", "1h", "D", "W", "M"};
+    private static final String[] BAR_IV = {"1m", "5m", "15m", "60m", "1d", "1wk", "1mo"};
+    private static final String[] BAR_RANGE = {"5d", "1mo", "1mo", "6mo", "5y", "10y", "max"};
+
+    static boolean intraday(int bar) {
+        return bar <= 3;
+    }
+
+    /**
+     * Bars for the full chart. extended adds pre-market and after-hours (intraday bars only).
+     * Fills the session hours so the chart can shade the extended part.
+     */
+    static Series fetchBars(String symbol, int bar, boolean extended) {
+        if (bar < 0 || bar >= BAR_IV.length) bar = 2;
+        String q = "range=" + BAR_RANGE[bar] + "&interval=" + BAR_IV[bar];
+        return fetchQuery(new Sym(symbol, symbol, null), q, extended && intraday(bar), true);
+    }
+
     private static Series fetchYahoo(Sym sym, int r, boolean extended) {
+        return fetchQuery(sym, RANGE_Q[r], extended, r == 0);
+    }
+
+    private static Series fetchQuery(Sym sym, String query, boolean extended, boolean keepPrev) {
         Series s = new Series();
         s.live = true;
         String[] hosts = {"query1.finance.yahoo.com", "query2.finance.yahoo.com"};
         for (String host : hosts) {
             try {
                 String body = http("https://" + host + "/v8/finance/chart/"
-                        + URLEncoder.encode(sym.symbol, "UTF-8") + "?" + RANGE_Q[r]
+                        + URLEncoder.encode(sym.symbol, "UTF-8") + "?" + query
                         + (extended ? "&includePrePost=true" : ""));
                 JSONObject res = new JSONObject(body).getJSONObject("chart")
                         .getJSONArray("result").getJSONObject(0);
@@ -288,12 +315,21 @@ final class MarketData {
                 s.last = meta.optDouble("regularMarketPrice", s.values[s.values.length - 1]);
                 s.prev = meta.optDouble("chartPreviousClose",
                         meta.optDouble("previousClose", Double.NaN));
-                if (r != 0 || Double.isNaN(s.prev)) s.prev = s.values[0];
+                if (!keepPrev || Double.isNaN(s.prev)) s.prev = s.values[0];
+                s.gmtOffset = meta.optInt("gmtoffset", 0);
                 JSONObject period = meta.optJSONObject("currentTradingPeriod");
                 JSONObject regular = period == null ? null : period.optJSONObject("regular");
                 if (regular != null) {
                     s.regStart = regular.optLong("start", 0) * 1000L;
                     s.regEnd = regular.optLong("end", 0) * 1000L;
+                    long a = regular.optLong("start", 0) + s.gmtOffset;
+                    long b = regular.optLong("end", 0) + s.gmtOffset;
+                    int sa = (int) (((a % 86400) + 86400) % 86400 / 60);
+                    int sb = (int) (((b % 86400) + 86400) % 86400 / 60);
+                    if (b - a < 23 * 3600 && sa != sb) {
+                        s.sesStart = sa;
+                        s.sesEnd = sb;
+                    }
                 }
                 finish(s);
                 s.error = "";

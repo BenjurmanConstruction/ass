@@ -1,0 +1,450 @@
+package app.easywake;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+
+/**
+ * The full-screen chart's math and drawing, kept free of Android so it can be drawn and
+ * checked off the phone too. FullChartActivity supplies a Pen that draws on a Canvas.
+ *
+ * Bars are laid out from the right: `end` is the (fractional) bar index at the right edge,
+ * `count` how many bars fit across. Pinch changes count, dragging changes end.
+ */
+final class FullChart {
+    /** What the chart draws with. align: 0 left, 1 center, 2 right. */
+    interface Pen {
+        void rect(float x0, float y0, float x1, float y1, int color);
+
+        void line(float x0, float y0, float x1, float y1, float width, int color);
+
+        void poly(float[] xs, float[] ys, int n, float width, int color);
+
+        void area(float[] xs, float[] ys, int n, float baseY, int top, int bottom);
+
+        void text(String s, float x, float y, float size, int color, int align, boolean bold);
+
+        float textWidth(String s, float size, boolean bold);
+    }
+
+    static final int CANDLES = 0, HOLLOW = 1, LINE = 2, AREA = 3;
+    static final String[] TYPES = {"Candles", "Hollow candles", "Line", "Area"};
+
+    static final int VOL = 1, VWAP = 2, MA9 = 4, MA20 = 8, MA50 = 16, MA200 = 32;
+    static final String[] IND_NAMES = {"Volume", "VWAP", "MA 9", "MA 20", "MA 50", "MA 200"};
+    static final int[] IND_BITS = {VOL, VWAP, MA9, MA20, MA50, MA200};
+    static final int C_VWAP = 0xFFFF9F45, C_MA9 = 0xFFFFE066, C_MA20 = 0xFF4FC3F7,
+            C_MA50 = 0xFFC77DFF, C_MA200 = 0xFFF2F2F2;
+
+    static final int BG = 0xFF0D1117, GRID = 0xFF1C222B, AXIS_TEXT = 0xFF8B949E,
+            UP = 0xFF22C55E, DOWN = 0xFFEF4444, EXT_SHADE = 0xFF141A22;
+
+    /** Everything the drawing needs. */
+    static final class State {
+        MarketData.Series s;
+        String title = "";
+        int bar = 2;
+        int type = CANDLES;
+        int ind = VOL;
+        boolean ext;
+        float end, count = 80;
+        /** Crosshair: bar index (-1 off) and the price under the finger. */
+        int cross = -1;
+        double crossPrice;
+        double[] ma9, ma20, ma50, ma200, vwap;
+        boolean[] inSession;
+        double dayPrev = Double.NaN;
+        /** Space at the top for the buttons (px). */
+        float topPad;
+
+        int n() {
+            return s == null ? 0 : s.values.length;
+        }
+
+        /** Works out the averages, VWAP and which bars are in regular hours. */
+        void compute() {
+            if (s == null) return;
+            double[] c = s.values;
+            ma9 = sma(c, 9);
+            ma20 = sma(c, 20);
+            ma50 = sma(c, 50);
+            ma200 = sma(c, 200);
+            inSession = new boolean[c.length];
+            for (int i = 0; i < c.length; i++) inSession[i] = inSession(s, s.times[i]);
+            vwap = MarketData.intraday(bar) ? vwap(s) : null;
+            dayPrev = dayPrevClose(s, bar);
+        }
+
+        /** Shows the newest bars at a comfortable zoom for this screen width (px, density). */
+        void home(float width, float d) {
+            count = Math.max(20, Math.min(n() + 4, width / (7.5f * d)));
+            end = n() - 1 + 3;
+        }
+
+        void clamp() {
+            int n = n();
+            count = Math.max(8, Math.min(Math.max(8, n + 10), count));
+            end = Math.max(count * 0.25f, Math.min(n - 1 + count * 0.4f, end));
+        }
+    }
+
+    private FullChart() {
+    }
+
+    // ------------------------------------------------------------------ math
+
+    static double[] sma(double[] v, int n) {
+        double[] out = new double[v.length];
+        double sum = 0;
+        for (int i = 0; i < v.length; i++) {
+            sum += v[i];
+            if (i >= n) sum -= v[i - n];
+            out[i] = i >= n - 1 ? sum / n : Double.NaN;
+        }
+        return out;
+    }
+
+    /** Local day number at the exchange, for resetting VWAP each session. */
+    static long day(MarketData.Series s, long t) {
+        return Math.floorDiv(t / 1000 + s.gmtOffset, 86400);
+    }
+
+    static int minuteOfDay(MarketData.Series s, long t) {
+        return (int) (Math.floorMod(t / 1000 + s.gmtOffset, 86400) / 60);
+    }
+
+    /** True if the bar is in regular trading hours (always, if the hours are unknown). */
+    static boolean inSession(MarketData.Series s, long t) {
+        if (s.sesStart < 0 || t == 0) return true;
+        int m = minuteOfDay(s, t);
+        return s.sesStart < s.sesEnd ? m >= s.sesStart && m < s.sesEnd
+                : m >= s.sesStart || m < s.sesEnd;
+    }
+
+    /** Volume-weighted average price, starting over each trading day. */
+    static double[] vwap(MarketData.Series s) {
+        int n = s.values.length;
+        double[] out = new double[n];
+        double pv = 0, vol = 0;
+        long d = Long.MIN_VALUE;
+        boolean any = false;
+        for (int i = 0; i < n; i++) {
+            long di = day(s, s.times[i]);
+            if (di != d) {
+                d = di;
+                pv = 0;
+                vol = 0;
+            }
+            double typical = (s.hi[i] + s.lo[i] + s.values[i]) / 3;
+            double v = s.volume[i];
+            pv += typical * v;
+            vol += v;
+            if (vol > 0) any = true;
+            out[i] = vol > 0 ? pv / vol : Double.NaN;
+        }
+        return any ? out : null;
+    }
+
+    /** Yesterday's regular close (intraday), or the bar before last's close (daily and up). */
+    static double dayPrevClose(MarketData.Series s, int bar) {
+        int n = s.values.length;
+        if (n < 2) return Double.NaN;
+        if (!MarketData.intraday(bar)) return s.values[n - 2];
+        long today = day(s, s.times[n - 1]);
+        for (int i = n - 1; i >= 0; i--) {
+            if (day(s, s.times[i]) < today && inSession(s, s.times[i])) return s.values[i];
+        }
+        return s.prev;
+    }
+
+    /** A round grid step (1, 2, 2.5 or 5 times a power of ten) near raw. */
+    static double niceStep(double raw) {
+        if (raw <= 0 || Double.isNaN(raw)) return 1;
+        double p = Math.pow(10, Math.floor(Math.log10(raw)));
+        double f = raw / p;
+        double m = f < 1.5 ? 1 : f < 2.25 ? 2 : f < 3.5 ? 2.5 : f < 7.5 ? 5 : 10;
+        return m * p;
+    }
+
+    static String price(double v) {
+        double a = Math.abs(v);
+        return String.format(Locale.US, a >= 1000 ? "%,.2f" : a >= 2 ? "%.2f" : "%.4f", v);
+    }
+
+    static String vol(double v) {
+        if (v >= 1e9) return String.format(Locale.US, "%.2fB", v / 1e9);
+        if (v >= 1e6) return String.format(Locale.US, "%.2fM", v / 1e6);
+        if (v >= 1e3) return String.format(Locale.US, "%.1fK", v / 1e3);
+        return String.format(Locale.US, "%.0f", v);
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    /** Draws the whole chart into w x h pixels; d is pixels per dp. */
+    static void draw(Pen p, State st, float w, float h, float d) {
+        p.rect(0, 0, w, h, BG);
+        MarketData.Series s = st.s;
+        int n = st.n();
+        if (n < 2) return;
+        boolean showVol = (st.ind & VOL) != 0;
+        float axisW = 62 * d, timeH = 20 * d, rightPad = 4 * d;
+        float xr = w - axisW;
+        float pTop = st.topPad + 40 * d;
+        float volH = showVol ? (h - pTop - timeH) * 0.18f : 0;
+        float pBot = h - timeH - volH - (showVol ? 6 * d : 4 * d);
+        float vTop = pBot + 6 * d, vBot = h - timeH;
+        float sp = (xr - rightPad) / st.count;
+        int i0 = Math.max(0, (int) Math.floor(st.end - st.count));
+        int i1 = Math.min(n - 1, (int) Math.ceil(st.end));
+        if (i1 < i0) return;
+
+        // Price range of what's on screen.
+        boolean candles = st.type == CANDLES || st.type == HOLLOW;
+        double max = -Double.MAX_VALUE, min = Double.MAX_VALUE, vmax = 0;
+        for (int i = i0; i <= i1; i++) {
+            double hi = candles ? s.hi[i] : s.values[i], lo = candles ? s.lo[i] : s.values[i];
+            if (hi > max) max = hi;
+            if (lo < min) min = lo;
+            if (s.volume[i] > vmax) vmax = s.volume[i];
+        }
+        if (max <= min) {
+            max += Math.abs(max) * 0.01 + 0.01;
+            min -= Math.abs(min) * 0.01 + 0.01;
+        }
+        double padP = (max - min) * 0.07;
+        max += padP;
+        min -= padP;
+        final double fMax = max, fMin = min;
+        float ph = pBot - pTop;
+
+        // Shade pre-market and after-hours.
+        if (st.ext && MarketData.intraday(st.bar)) {
+            for (int i = i0; i <= i1; i++) {
+                if (st.inSession[i]) continue;
+                float x = bx(st, i, xr, rightPad, sp);
+                p.rect(Math.max(0, x - sp / 2), pTop - 6 * d, Math.min(xr, x + sp / 2), vBot,
+                        EXT_SHADE);
+            }
+        }
+
+        // Price grid and axis labels.
+        double step = niceStep((max - min) / Math.max(2, ph / (48 * d)));
+        for (double g = Math.ceil(min / step) * step; g <= max; g += step) {
+            float y = py(g, fMax, fMin, pTop, ph);
+            p.line(0, y, xr, y, 1, GRID);
+            p.text(price(g), w - 6 * d, y + 4 * d, 11 * d, AXIS_TEXT, 2, false);
+        }
+
+        // Time labels (and day lines on intraday charts).
+        boolean intra = MarketData.intraday(st.bar);
+        float minGap = 78 * d;
+        float lastLabelX = -1e9f;
+        SimpleDateFormat hm = F_HM, md = F_MD, my = F_MY, yy = F_YY;
+        for (int i = Math.max(i0, 1); i <= i1; i++) {
+            long t = s.times[i] + s.gmtOffset * 1000L, tp = s.times[i - 1] + s.gmtOffset * 1000L;
+            float x = bx(st, i, xr, rightPad, sp);
+            boolean newDay = day(s, s.times[i]) != day(s, s.times[i - 1]);
+            if (intra && newDay) p.line(x - sp / 2, pTop - 6 * d, x - sp / 2, vBot, 1, 0xFF262D38);
+            String label = null;
+            if (intra) {
+                if (newDay) label = md.format(new Date(t));
+                else if (x - lastLabelX > minGap && minuteOfDay(s, s.times[i]) % 30 == 0) {
+                    label = hm.format(new Date(t));
+                }
+            } else {
+                String a = st.bar == 6 ? yy.format(new Date(t)) : my.format(new Date(t));
+                String b = st.bar == 6 ? yy.format(new Date(tp)) : my.format(new Date(tp));
+                if (!a.equals(b)) label = st.bar == 4 ? F_M3.format(new Date(t)) : a;
+                if (st.bar == 4 && label != null && F_M1.format(new Date(t)).equals("1")) {
+                    label = yy.format(new Date(t));
+                }
+            }
+            if (label != null && x - lastLabelX > minGap * 0.8f && x > 20 * d && x < xr - 20 * d) {
+                p.line(x, pTop - 6 * d, x, vBot, 1, GRID);
+                p.text(label, x, h - 6 * d, 11 * d, AXIS_TEXT, 1, false);
+                lastLabelX = x;
+            }
+        }
+
+        // Volume.
+        if (showVol && vmax > 0) {
+            for (int i = i0; i <= i1; i++) {
+                float x = bx(st, i, xr, rightPad, sp);
+                float vh = (float) (s.volume[i] / vmax) * (vBot - vTop);
+                boolean up = s.values[i] >= s.open[i];
+                float bw = Math.max(1, sp * 0.72f);
+                p.rect(x - bw / 2, vBot - vh, x + bw / 2, vBot, (up ? UP : DOWN) & 0x00FFFFFF
+                        | 0x70000000);
+            }
+            p.text("Vol " + vol(st.cross >= 0 ? s.volume[st.cross] : s.volume[n - 1]),
+                    6 * d, vTop + 12 * d, 10 * d, AXIS_TEXT, 0, false);
+        }
+
+        // Price: candles, or a line / area.
+        if (candles) {
+            float bw = Math.max(1, sp * 0.72f);
+            float wick = Math.max(1, Math.min(1.6f * d, sp * 0.14f));
+            for (int i = i0; i <= i1; i++) {
+                float x = bx(st, i, xr, rightPad, sp);
+                boolean up = s.values[i] >= s.open[i];
+                int col = up ? UP : DOWN;
+                if (st.ext && intra && !st.inSession[i]) col = up ? 0xFF15803D : 0xFFB91C1C;
+                float yh = py(s.hi[i], fMax, fMin, pTop, ph), yl = py(s.lo[i], fMax, fMin, pTop, ph);
+                float yo = py(s.open[i], fMax, fMin, pTop, ph), yc = py(s.values[i], fMax, fMin, pTop, ph);
+                float top = Math.min(yo, yc), bot = Math.max(yo, yc);
+                if (bot - top < 1) bot = top + 1;
+                if (st.type == HOLLOW && up && bw >= 4) {
+                    p.line(x, yh, x, top, wick, col);
+                    p.line(x, bot, x, yl, wick, col);
+                    p.rect(x - bw / 2, top, x + bw / 2, top + wick, col);
+                    p.rect(x - bw / 2, bot - wick, x + bw / 2, bot, col);
+                    p.rect(x - bw / 2, top, x - bw / 2 + wick, bot, col);
+                    p.rect(x + bw / 2 - wick, top, x + bw / 2, bot, col);
+                } else {
+                    p.line(x, yh, x, yl, wick, col);
+                    p.rect(x - bw / 2, top, x + bw / 2, bot, col);
+                }
+            }
+        } else {
+            int k = i1 - i0 + 1;
+            float[] xs = new float[k], ys = new float[k];
+            for (int i = i0; i <= i1; i++) {
+                xs[i - i0] = bx(st, i, xr, rightPad, sp);
+                ys[i - i0] = py(s.values[i], fMax, fMin, pTop, ph);
+            }
+            boolean upDay = Double.isNaN(st.dayPrev) || s.values[n - 1] >= st.dayPrev;
+            int col = upDay ? UP : DOWN;
+            if (st.type == AREA) {
+                p.area(xs, ys, k, pBot, (col & 0x00FFFFFF) | 0x66000000, col & 0x00FFFFFF);
+            }
+            p.poly(xs, ys, k, 2 * d, col);
+        }
+
+        // Overlays.
+        int[] bits = {MA200, MA50, MA20, MA9, VWAP};
+        double[][] arrs = {st.ma200, st.ma50, st.ma20, st.ma9, st.vwap};
+        int[] cols = {C_MA200, C_MA50, C_MA20, C_MA9, C_VWAP};
+        for (int k = 0; k < bits.length; k++) {
+            if ((st.ind & bits[k]) == 0 || arrs[k] == null) continue;
+            overlay(p, st, arrs[k], i0, i1, xr, rightPad, sp, fMax, fMin, pTop, ph,
+                    bits[k] == VWAP ? 1.8f * d : 1.4f * d, cols[k], bits[k] == VWAP);
+        }
+
+        // Last price: a dotted line across and a tag on the axis.
+        double last = s.values[n - 1];
+        boolean lastUp = s.values[n - 1] >= s.open[n - 1];
+        int lc = lastUp ? UP : DOWN;
+        float ly = py(last, fMax, fMin, pTop, ph);
+        if (ly > pTop - 2 && ly < pBot + 2) {
+            for (float x = 0; x < xr; x += 6 * d) p.line(x, ly, Math.min(xr, x + 3 * d), ly, 1, lc);
+            tag(p, price(last), w - axisW, ly, axisW, d, lc, 0xFFFFFFFF);
+        }
+
+        // Crosshair.
+        if (st.cross >= 0 && st.cross < n) {
+            float cx = bx(st, st.cross, xr, rightPad, sp);
+            float cy = py(st.crossPrice, fMax, fMin, pTop, ph);
+            int cc = 0xAA9BA4AE;
+            for (float y = pTop - 6 * d; y < vBot; y += 6 * d) p.line(cx, y, cx, Math.min(vBot, y + 3 * d), 1, cc);
+            if (cy > pTop - 6 * d && cy < pBot) {
+                for (float x = 0; x < xr; x += 6 * d) p.line(x, cy, Math.min(xr, x + 3 * d), cy, 1, cc);
+                tag(p, price(st.crossPrice), w - axisW, cy, axisW, d, 0xFF3A4350, 0xFFFFFFFF);
+            }
+            String tl = (intra ? F_CROSS_I : F_CROSS_D).format(new Date(s.times[st.cross]
+                    + s.gmtOffset * 1000L));
+            float tw = p.textWidth(tl, 11 * d, false) + 12 * d;
+            float tx = Math.max(tw / 2, Math.min(xr - tw / 2, cx));
+            p.rect(tx - tw / 2, h - timeH, tx + tw / 2, h, 0xFF3A4350);
+            p.text(tl, tx, h - 6 * d, 11 * d, 0xFFFFFFFF, 1, false);
+        }
+
+        // Legend: the bar under the crosshair (or the latest), then each overlay's value.
+        int li = st.cross >= 0 ? st.cross : n - 1;
+        float lx = 8 * d, ly2 = st.topPad + 14 * d;
+        double ref = li > 0 ? s.values[li - 1] : s.values[li];
+        double chg = s.values[li] - ref, pct = ref == 0 ? 0 : chg / ref * 100;
+        int dc = chg >= 0 ? UP : DOWN;
+        String[] parts = {"O", price(s.open[li]), "H", price(s.hi[li]), "L", price(s.lo[li]),
+                "C", price(s.values[li])};
+        for (int k = 0; k < parts.length; k += 2) {
+            p.text(parts[k], lx, ly2, 11 * d, AXIS_TEXT, 0, false);
+            lx += p.textWidth(parts[k], 11 * d, false) + 3 * d;
+            p.text(parts[k + 1], lx, ly2, 11 * d, dc, 0, false);
+            lx += p.textWidth(parts[k + 1], 11 * d, false) + 9 * d;
+        }
+        String c2 = String.format(Locale.US, "%s%s (%s%.2f%%)", chg >= 0 ? "+" : "", price(chg),
+                chg >= 0 ? "+" : "", pct);
+        p.text(c2, lx, ly2, 11 * d, dc, 0, false);
+        float lineEnd = lx + p.textWidth(c2, 11 * d, false);
+        lx = 8 * d;
+        float ly3 = ly2 + 15 * d;
+        String[] names = {"VWAP", "MA9", "MA20", "MA50", "MA200"};
+        int[] lb = {VWAP, MA9, MA20, MA50, MA200};
+        double[][] la = {st.vwap, st.ma9, st.ma20, st.ma50, st.ma200};
+        int[] lcol = {C_VWAP, C_MA9, C_MA20, C_MA50, C_MA200};
+        for (int k = 0; k < lb.length; k++) {
+            if ((st.ind & lb[k]) == 0) continue;
+            String v = la[k] == null ? "n/a" : Double.isNaN(la[k][li]) ? "-" : price(la[k][li]);
+            String txt = names[k] + " " + v;
+            p.text(txt, lx, ly3, 10.5f * d, lcol[k], 0, false);
+            lx += p.textWidth(txt, 10.5f * d, false) + 12 * d;
+        }
+        if (st.ext && intra && !st.inSession[li]) {
+            String lbl = minuteOfDay(s, s.times[li]) < Math.max(0, s.sesStart) ? "PRE-MARKET"
+                    : "AFTER HOURS";
+            // On a narrow screen it drops below the averages instead of sitting on the prices.
+            float lw = p.textWidth(lbl, 10 * d, true);
+            boolean room = lineEnd + lw + 20 * d < xr - 8 * d;
+            p.text(lbl, room ? xr - 8 * d : 8 * d, room ? ly2 : ly3 + 15 * d, 10 * d,
+                    0xFFFFC857, room ? 2 : 0, true);
+        }
+    }
+
+    static float bx(State st, int i, float xr, float rightPad, float sp) {
+        return xr - rightPad - (st.end - i) * sp - sp / 2;
+    }
+
+    private static float py(double v, double max, double min, float top, float h) {
+        return top + (float) ((max - v) / (max - min)) * h;
+    }
+
+    private static void overlay(Pen p, State st, double[] a, int i0, int i1, float xr,
+                                float rightPad, float sp, double max, double min, float top,
+                                float h, float width, int color, boolean dayBreaks) {
+        float[] xs = new float[i1 - i0 + 1], ys = new float[i1 - i0 + 1];
+        int k = 0;
+        long lastDay = Long.MIN_VALUE;
+        for (int i = i0; i <= i1; i++) {
+            long dd = dayBreaks ? day(st.s, st.s.times[i]) : 0;
+            if (Double.isNaN(a[i]) || dd != lastDay && k > 0 && dayBreaks) {
+                if (k > 1) p.poly(xs, ys, k, width, color);
+                k = 0;
+            }
+            lastDay = dd;
+            if (Double.isNaN(a[i])) continue;
+            xs[k] = bx(st, i, xr, rightPad, sp);
+            ys[k] = py(a[i], max, min, top, h);
+            k++;
+        }
+        if (k > 1) p.poly(xs, ys, k, width, color);
+    }
+
+    private static void tag(Pen p, String text, float x, float y, float w, float d, int bg,
+                            int fg) {
+        p.rect(x + 2 * d, y - 9 * d, x + w, y + 9 * d, bg);
+        p.text(text, x + w - 6 * d, y + 4 * d, 11 * d, fg, 2, true);
+    }
+
+    private static final SimpleDateFormat F_HM = fmt("HH:mm"), F_MD = fmt("MMM d"),
+            F_MY = fmt("MMM yyyy"), F_YY = fmt("yyyy"), F_M3 = fmt("MMM"), F_M1 = fmt("M"),
+            F_CROSS_I = fmt("EEE MMM d  HH:mm"), F_CROSS_D = fmt("EEE MMM d, yyyy");
+
+    /** Formats in exchange time (times are shifted by the exchange's offset first). */
+    private static SimpleDateFormat fmt(String pattern) {
+        TimeZone tz = TimeZone.getTimeZone("UTC");
+        SimpleDateFormat f = new SimpleDateFormat(pattern, Locale.US);
+        f.setTimeZone(tz);
+        return f;
+    }
+}

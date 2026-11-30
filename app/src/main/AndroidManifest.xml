@@ -36,6 +36,12 @@
             android:windowSoftInputMode="stateHidden" />
 
         <activity
+            android:name=".FullChartActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:screenOrientation="fullSensor" />
+
+        <activity
             android:name=".ChartActivity"
             android:exported="false" />
 

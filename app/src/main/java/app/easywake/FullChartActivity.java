@@ -1,0 +1,586 @@
+package app.easywake;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.res.Configuration;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.Locale;
+
+/**
+ * One chart, full screen, either way up (turn the phone sideways to see more). Candles,
+ * hollow candles, line or area; volume; VWAP and the 9 / 20 / 50 / 200 averages; pre and
+ * post market. Pinch to zoom, drag to scroll back, double-tap to jump to now, press and hold
+ * for the crosshair. FullChart does the drawing.
+ */
+public class FullChartActivity extends Activity {
+    private String symbol, name;
+    private final FullChart.State st = new FullChart.State();
+    private ChartView chart;
+    private TextView title, status;
+    private final TextView[] barChips = new TextView[MarketData.BAR_LABELS.length];
+    private TextView extChip, typeChip, indChip;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private int loadToken;
+    private boolean paused;
+    private float d;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        symbol = getIntent().getStringExtra("symbol");
+        name = getIntent().getStringExtra("name");
+        if (symbol == null) {
+            finish();
+            return;
+        }
+        if (name == null) name = symbol;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        d = getResources().getDisplayMetrics().density;
+        st.bar = clampInt(Prefs.getInt(this, "fcBar", 1), 0, MarketData.BAR_LABELS.length - 1);
+        st.type = clampInt(Prefs.getInt(this, "fcType", FullChart.CANDLES), 0, 3);
+        st.ind = Prefs.getInt(this, "fcInd", FullChart.VOL | FullChart.VWAP);
+        st.ext = Prefs.getInt(this, "fcExt", 1) == 1;
+        st.topPad = 46 * d;
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(FullChart.BG);
+        chart = new ChartView(this);
+        root.addView(chart, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(topBar(), new FrameLayout.LayoutParams(-1, (int) (46 * d)));
+        status = new TextView(this);
+        status.setTextColor(0xFFB0B8C2);
+        status.setTextSize(14);
+        status.setGravity(Gravity.CENTER);
+        status.setText("Loading " + symbol + "...");
+        root.addView(status, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        setContentView(root);
+        hideBars();
+        paintChips();
+        load(true);
+    }
+
+    private static int clampInt(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    private void hideBars() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    // ------------------------------------------------------------------ the bar on top
+
+    private View topBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(0xF0161B22);
+        TextView back = chip("←", false);
+        back.setTextSize(20);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        bar.addView(back);
+        title = new TextView(this);
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(15);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine(true);
+        title.setPadding((int) (4 * d), 0, (int) (10 * d), 0);
+        title.setText(symbol);
+        bar.addView(title);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < barChips.length; i++) {
+            final int k = i;
+            barChips[i] = chip(MarketData.BAR_LABELS[i], false);
+            barChips[i].setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (st.bar == k) return;
+                    st.bar = k;
+                    Prefs.putInt(FullChartActivity.this, "fcBar", k);
+                    paintChips();
+                    load(true);
+                }
+            });
+            chips.addView(barChips[i]);
+        }
+        extChip = chip("Pre/Post", false);
+        extChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!MarketData.intraday(st.bar)) {
+                    status("Pre and post market show on 1m, 5m, 15m and 1h charts.", 2500);
+                    return;
+                }
+                st.ext = !st.ext;
+                Prefs.putInt(FullChartActivity.this, "fcExt", st.ext ? 1 : 0);
+                paintChips();
+                load(false);
+            }
+        });
+        chips.addView(extChip);
+        typeChip = chip("Candles ▾", false);
+        typeChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickType();
+            }
+        });
+        chips.addView(typeChip);
+        indChip = chip("Indicators ▾", false);
+        indChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickIndicators();
+            }
+        });
+        chips.addView(indChip);
+        hs.addView(chips);
+        bar.addView(hs, new LinearLayout.LayoutParams(0, -1, 1));
+        return bar;
+    }
+
+    private TextView chip(String text, boolean on) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(13);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding((int) (11 * d), (int) (6 * d), (int) (11 * d), (int) (6 * d));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins((int) (3 * d), 0, (int) (3 * d), 0);
+        t.setLayoutParams(lp);
+        paintChip(t, on);
+        return t;
+    }
+
+    private void paintChip(TextView t, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(14 * d);
+        g.setColor(on ? 0xFF2F81F7 : 0xFF242B35);
+        t.setBackground(g);
+        t.setTextColor(on ? 0xFFFFFFFF : 0xFFC9D1D9);
+    }
+
+    private void paintChips() {
+        for (int i = 0; i < barChips.length; i++) paintChip(barChips[i], i == st.bar);
+        paintChip(extChip, st.ext && MarketData.intraday(st.bar));
+        extChip.setAlpha(MarketData.intraday(st.bar) ? 1 : 0.45f);
+        typeChip.setText(FullChart.TYPES[st.type] + " ▾");
+        paintChip(typeChip, false);
+        int on = Integer.bitCount(st.ind & 63);
+        indChip.setText(on == 0 ? "Indicators ▾" : "Indicators (" + on + ") ▾");
+        paintChip(indChip, false);
+    }
+
+    private void pickType() {
+        new AlertDialog.Builder(this).setTitle("Chart style")
+                .setSingleChoiceItems(FullChart.TYPES, st.type, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dlg, int which) {
+                        st.type = which;
+                        Prefs.putInt(FullChartActivity.this, "fcType", which);
+                        paintChips();
+                        chart.invalidate();
+                        dlg.dismiss();
+                    }
+                }).show();
+    }
+
+    private void pickIndicators() {
+        final boolean[] on = new boolean[FullChart.IND_BITS.length];
+        for (int i = 0; i < on.length; i++) on[i] = (st.ind & FullChart.IND_BITS[i]) != 0;
+        String[] names = FullChart.IND_NAMES.clone();
+        names[1] = "VWAP (intraday)";
+        new AlertDialog.Builder(this).setTitle("Show on the chart")
+                .setMultiChoiceItems(names, on, new DialogInterface.OnMultiChoiceClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dlg, int which, boolean checked) {
+                        if (checked) st.ind |= FullChart.IND_BITS[which];
+                        else st.ind &= ~FullChart.IND_BITS[which];
+                        Prefs.putInt(FullChartActivity.this, "fcInd", st.ind);
+                        paintChips();
+                        chart.invalidate();
+                    }
+                }).setPositiveButton("Done", null).show();
+    }
+
+    private void status(String text, long hideAfter) {
+        status.setText(text);
+        status.setVisibility(View.VISIBLE);
+        if (hideAfter > 0) {
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (st.n() >= 2) status.setVisibility(View.GONE);
+                }
+            }, hideAfter);
+        }
+    }
+
+    // ------------------------------------------------------------------ data
+
+    /** Loads bars; fresh resets the view to the newest bars, otherwise it keeps your place. */
+    private void load(final boolean fresh) {
+        final int token = ++loadToken;
+        final int bar = st.bar;
+        final boolean ext = st.ext;
+        if (fresh || st.n() < 2) status("Loading " + symbol + " " + MarketData.BAR_LABELS[bar]
+                + "...", 0);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final MarketData.Series s = MarketData.fetchBars(symbol, bar, ext);
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (token != loadToken || isFinishing()) return;
+                        got(s, fresh);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void got(MarketData.Series s, boolean fresh) {
+        if (!s.ok() || s.open.length != s.values.length) {
+            if (st.n() < 2) status("Couldn't load " + symbol + ". " + s.error, 0);
+            scheduleRefresh();
+            return;
+        }
+        int oldN = st.n();
+        boolean following = oldN == 0 || st.end >= oldN - 1;
+        st.s = s;
+        st.compute();
+        st.cross = -1;
+        if (fresh || oldN == 0) {
+            st.home(chart.getWidth() > 0 ? chart.getWidth() : 1000, d);
+        } else if (following) {
+            st.end += st.n() - oldN;
+        }
+        st.clamp();
+        status.setVisibility(View.GONE);
+        paintTitle();
+        chart.invalidate();
+        scheduleRefresh();
+    }
+
+    private void paintTitle() {
+        MarketData.Series s = st.s;
+        int n = st.n();
+        double last = s.values[n - 1];
+        double prev = st.dayPrev;
+        String t = String.format(Locale.US, "%s  %s", symbol, FullChart.price(last));
+        if (!Double.isNaN(prev) && prev != 0) {
+            double ch = last - prev;
+            t += String.format(Locale.US, "  %s%s (%s%.2f%%)", ch >= 0 ? "+" : "",
+                    FullChart.price(ch), ch >= 0 ? "+" : "", ch / prev * 100);
+            title.setTextColor(ch >= 0 ? FullChart.UP : FullChart.DOWN);
+        }
+        title.setText(t);
+    }
+
+    private final Runnable refresh = new Runnable() {
+        @Override
+        public void run() {
+            if (!paused) load(false);
+        }
+    };
+
+    private void scheduleRefresh() {
+        handler.removeCallbacks(refresh);
+        handler.postDelayed(refresh, MarketData.intraday(st.bar) ? 30000 : 120000);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        paused = false;
+        hideBars();
+        if (st.n() >= 2) load(false);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        paused = true;
+        handler.removeCallbacks(refresh);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        hideBars();
+    }
+
+    // ------------------------------------------------------------------ the chart view
+
+    final class ChartView extends View implements FullChart.Pen {
+        private final Paint fill = new Paint(), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
+                text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final ScaleGestureDetector scale;
+        private final GestureDetector gestures;
+        private boolean crossMode;
+        private float flingV;
+        private long flingAt;
+        private int lastW;
+
+        ChartView(Context c) {
+            super(c);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+            text.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            scale = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override
+                public boolean onScale(ScaleGestureDetector det) {
+                    if (st.n() < 2) return false;
+                    float sp = spacing();
+                    float xr = xr();
+                    float fx = det.getFocusX();
+                    // Keep the bar under your fingers where it is while zooming.
+                    float idx = st.end - (xr - 4 * d - fx) / sp;
+                    st.count /= det.getScaleFactor();
+                    st.clamp();
+                    float sp2 = spacing();
+                    st.end = idx + (xr - 4 * d - fx) / sp2;
+                    st.clamp();
+                    invalidate();
+                    return true;
+                }
+            });
+            gestures = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
+                @Override
+                public boolean onDown(MotionEvent e) {
+                    flingV = 0;
+                    return true;
+                }
+
+                @Override
+                public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
+                    if (crossMode || st.n() < 2) return false;
+                    st.end += dx / spacing();
+                    st.clamp();
+                    invalidate();
+                    return true;
+                }
+
+                @Override
+                public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
+                    if (crossMode) return false;
+                    flingV = -vx / spacing();
+                    flingAt = System.nanoTime();
+                    invalidate();
+                    return true;
+                }
+
+                @Override
+                public void onLongPress(MotionEvent e) {
+                    if (st.n() < 2) return;
+                    crossMode = true;
+                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    crossAt(e.getX(), e.getY());
+                }
+
+                @Override
+                public boolean onSingleTapConfirmed(MotionEvent e) {
+                    if (st.cross >= 0) {
+                        st.cross = -1;
+                        invalidate();
+                    }
+                    return true;
+                }
+
+                @Override
+                public boolean onDoubleTap(MotionEvent e) {
+                    if (st.n() < 2) return false;
+                    st.cross = -1;
+                    st.home(getWidth(), d);
+                    st.clamp();
+                    invalidate();
+                    return true;
+                }
+            });
+            gestures.setIsLongpressEnabled(true);
+        }
+
+        private float xr() {
+            return getWidth() - 62 * d;
+        }
+
+        private float spacing() {
+            return (xr() - 4 * d) / st.count;
+        }
+
+        /** Puts the crosshair on the bar under x and reads the price at y. */
+        private void crossAt(float x, float y) {
+            int n = st.n();
+            float sp = spacing();
+            int i = Math.round(st.end - (xr() - 4 * d - x) / sp - 0.5f);
+            st.cross = Math.max(0, Math.min(n - 1, i));
+            st.crossPrice = priceAt(y);
+            invalidate();
+        }
+
+        /** The price at a height on screen (same fit FullChart.draw uses). */
+        private double priceAt(float y) {
+            MarketData.Series s = st.s;
+            int n = st.n();
+            int i0 = Math.max(0, (int) Math.floor(st.end - st.count));
+            int i1 = Math.min(n - 1, (int) Math.ceil(st.end));
+            boolean candles = st.type == FullChart.CANDLES || st.type == FullChart.HOLLOW;
+            double max = -Double.MAX_VALUE, min = Double.MAX_VALUE;
+            for (int i = i0; i <= i1; i++) {
+                max = Math.max(max, candles ? s.hi[i] : s.values[i]);
+                min = Math.min(min, candles ? s.lo[i] : s.values[i]);
+            }
+            double pad = (max - min) * 0.07;
+            max += pad;
+            min -= pad;
+            boolean vol = (st.ind & FullChart.VOL) != 0;
+            float h = getHeight(), timeH = 20 * d;
+            float pTop = st.topPad + 40 * d;
+            float volH = vol ? (h - pTop - timeH) * 0.18f : 0;
+            float pBot = h - timeH - volH - (vol ? 6 * d : 4 * d);
+            return max - (y - pTop) / (pBot - pTop) * (max - min);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            scale.onTouchEvent(e);
+            if (crossMode) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_MOVE) crossAt(e.getX(), e.getY());
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) crossMode = false;
+                return true;
+            }
+            if (!scale.isInProgress()) gestures.onTouchEvent(e);
+            return true;
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            // Turning the phone keeps the candles the same size, so you see more sideways.
+            if (ow > 0 && st.n() >= 2) {
+                float right = st.end;
+                st.count *= (w - 62 * d) / Math.max(1f, ow - 62 * d);
+                st.end = right;
+                st.clamp();
+            }
+            lastW = w;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            this.canvas = c;
+            if (flingV != 0) {
+                long now = System.nanoTime();
+                float dt = Math.min(0.05f, (now - flingAt) / 1e9f);
+                flingAt = now;
+                st.end += flingV * dt;
+                flingV *= (float) Math.pow(0.06, dt);
+                if (Math.abs(flingV) < 0.5f) flingV = 0;
+                float before = st.end;
+                st.clamp();
+                if (st.end != before) flingV = 0;
+            }
+            FullChart.draw(this, st, getWidth(), getHeight(), d);
+            if (flingV != 0) postInvalidateOnAnimation();
+        }
+
+        private Canvas canvas;
+
+        @Override
+        public void rect(float x0, float y0, float x1, float y1, int color) {
+            fill.setColor(color);
+            fill.setShader(null);
+            canvas.drawRect(x0, y0, x1, y1, fill);
+        }
+
+        @Override
+        public void line(float x0, float y0, float x1, float y1, float width, int color) {
+            stroke.setColor(color);
+            stroke.setStrokeWidth(width);
+            canvas.drawLine(x0, y0, x1, y1, stroke);
+        }
+
+        @Override
+        public void poly(float[] xs, float[] ys, int n, float width, int color) {
+            if (n < 2) return;
+            path.reset();
+            path.moveTo(xs[0], ys[0]);
+            for (int i = 1; i < n; i++) path.lineTo(xs[i], ys[i]);
+            stroke.setColor(color);
+            stroke.setStrokeWidth(width);
+            canvas.drawPath(path, stroke);
+        }
+
+        @Override
+        public void area(float[] xs, float[] ys, int n, float baseY, int top, int bottom) {
+            if (n < 2) return;
+            path.reset();
+            path.moveTo(xs[0], baseY);
+            float minY = baseY;
+            for (int i = 0; i < n; i++) {
+                path.lineTo(xs[i], ys[i]);
+                minY = Math.min(minY, ys[i]);
+            }
+            path.lineTo(xs[n - 1], baseY);
+            path.close();
+            fill.setShader(new LinearGradient(0, minY, 0, baseY, top, bottom, Shader.TileMode.CLAMP));
+            fill.setColor(0xFFFFFFFF);
+            canvas.drawPath(path, fill);
+            fill.setShader(null);
+        }
+
+        @Override
+        public void text(String s, float x, float y, float size, int color, int align,
+                         boolean bold) {
+            text.setTextSize(size);
+            text.setColor(color);
+            text.setFakeBoldText(bold);
+            text.setTextAlign(align == 0 ? Paint.Align.LEFT : align == 1 ? Paint.Align.CENTER
+                    : Paint.Align.RIGHT);
+            canvas.drawText(s, x, y, text);
+        }
+
+        @Override
+        public float textWidth(String s, float size, boolean bold) {
+            text.setTextSize(size);
+            text.setFakeBoldText(bold);
+            return text.measureText(s);
+        }
+    }
+}

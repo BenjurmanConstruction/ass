@@ -112,6 +112,45 @@ public class ChartActivity extends Activity {
         });
         top.addView(lookup, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40)));
+        Button full = Ui.button(this, "⤢", false);
+        full.setTextSize(18);
+        full.setMinHeight(Ui.dp(this, 40));
+        full.setMinimumHeight(Ui.dp(this, 40));
+        full.setMinWidth(0);
+        full.setMinimumWidth(0);
+        full.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        full.setContentDescription("Full screen chart");
+        full.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openFull();
+            }
+        });
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
+        flp.leftMargin = Ui.dp(this, 8);
+        top.addView(full, flp);
+        // Turn the phone sideways and the full-screen chart opens by itself.
+        tilt = new android.view.OrientationEventListener(this) {
+            long sideSince;
+
+            @Override
+            public void onOrientationChanged(int deg) {
+                if (deg == ORIENTATION_UNKNOWN) return;
+                boolean side = (deg > 65 && deg < 115) || (deg > 245 && deg < 295);
+                long now = System.currentTimeMillis();
+                if (!side) {
+                    sideSince = 0;
+                    tiltArmed = true;
+                    return;
+                }
+                if (sideSince == 0) sideSince = now;
+                if (tiltArmed && now - sideSince > 450) {
+                    tiltArmed = false;
+                    openFull();
+                }
+            }
+        };
         root.addView(top, Ui.full(this, 0));
 
         price = Ui.text(this, "Loading...", 38, Ui.TEXT);
@@ -228,6 +267,14 @@ public class ChartActivity extends Activity {
         for (MarketData.Sym s : MarketData.INDEXES) if (s.symbol.equals(symbol)) return true;
         for (MarketData.Sym s : MarketData.EXTRAS) if (s.symbol.equals(symbol)) return true;
         return false;
+    }
+
+    private android.view.OrientationEventListener tilt;
+    private boolean tiltArmed = true;
+
+    private void openFull() {
+        startActivity(new android.content.Intent(this, FullChartActivity.class)
+                .putExtra("symbol", sym.symbol).putExtra("name", sym.name));
     }
 
     private void paintWatch(Button b) {
@@ -439,6 +486,7 @@ public class ChartActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (tilt != null && tilt.canDetectOrientation()) tilt.enable();
         visible = true;
         handler.removeCallbacks(autoRefresh);
         handler.post(autoRefresh);
@@ -446,6 +494,7 @@ public class ChartActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (tilt != null) tilt.disable();
         visible = false;
         handler.removeCallbacks(autoRefresh);
         super.onPause();

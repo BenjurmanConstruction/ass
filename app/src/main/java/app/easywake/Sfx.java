@@ -37,7 +37,7 @@ final class Sfx {
     static final int CLACK = 16, RAIL = 17, POCKET = 18, CUE = 19;
     /** Tires screeching. */
     static final int SKID = 20;
-    /** Block Drop: static crackling over a row, then a falling molten tone. */
+    /** Block Drop: a warm falling tone and soft chimes as a row glows away. */
     static final int ZAP = 21;
     private static final int COUNT = 22;
 
@@ -338,30 +338,17 @@ final class Sfx {
                 break;
             }
             case ZAP: {
-                b = new float[(int) (0.95 * SR)];
-                Random r = new Random(21);
-                double gate = 0;
+                // A warm tone sliding down as the row glows away, under two soft chimes.
+                b = new float[(int) (0.75 * SR)];
                 double phase = 0;
                 for (int i = 0; i < b.length; i++) {
-                    double t = i / (double) SR;
-                    // Crackle: noise switched on and off in tiny chunks, dying away.
-                    if (i % 150 == 0) gate = r.nextDouble() < 0.42 ? 1 : 0;
-                    double crack = t < 0.42
-                            ? (r.nextDouble() * 2 - 1) * gate * Math.exp(-t * 5) * 0.55 : 0;
-                    // Mains buzz under it.
-                    double buzz = t < 0.5
-                            ? Math.signum(Math.sin(2 * Math.PI * 120 * t)) * 0.12
-                            * Math.exp(-t * 6) : 0;
-                    // The melt: a soft tone sliding down as the row runs away.
-                    double glide = 0;
-                    if (t > 0.14) {
-                        double u = (t - 0.14) / 0.81;
-                        double f = 560 * Math.pow(130.0 / 560, u);
-                        phase += 2 * Math.PI * f / SR;
-                        glide = Math.sin(phase) * 0.4 * Math.sin(Math.PI * Math.min(1, u));
-                    }
-                    b[i] = (float) (crack + buzz + glide);
+                    double u = i / (double) b.length;
+                    double f = 400 * Math.pow(110.0 / 400, u);
+                    phase += 2 * Math.PI * f / SR;
+                    b[i] = (float) (Math.sin(phase) * 0.32 * Math.sin(Math.PI * u));
                 }
+                bell(b, 0.00, 660, 0.55, 0.22);
+                bell(b, 0.09, 990, 0.5, 0.13);
                 break;
             }
             case WHOOSH: {

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v44**.
+- Latest release: **v45**.
 
 ## Standing rules
 
@@ -407,6 +407,13 @@ player name and uninstall.
 - **Extras:** a white flash where a shape locks; a callout above the rows (SINGLE / DOUBLE / TRIPLE / FOUR!, coupons won, LEVEL n or STREAK xN for clears on consecutive shapes); `Sfx.ZAP` (crackle, buzz, falling tone; plays in "Sound: on" only).
 - **Look:** dark gradient well with a hairline frame in the accent color that brightens during the static; NEXT sits in a card and is centered on the shape; side panel is caption-over-number (ROWS, LEVEL with a ten-row progress bar, BEST, WON, WALLET); DROP is the gold button. Owner likes the score size as it is.
 - **Checked off the phone** with a throwaway Java2D stand-in for android.graphics (not in the repo): rendered the gems and melt frames, and ran 600 random boards to confirm rows collapse and score exactly as before.
+
+### v45: Block Drop toned down (owner feedback on v44)
+- Owner found v44 too shiny and bright, disliked the lightning, and found the pause a touch long.
+- **Stones, not polished gems:** `COLORS` are darker and earthy (patina teal, old gold, plum, slate blue, burnt copper, moss, garnet). `gem()` now uses soft warm highlights (`WARM`), no glint or fire band, plus specks and a few scratches seeded by the color so each kind always looks the same.
+- **Gold glow replaces the static:** `bolt()` and all the interference are gone. `melt()` draws a gold halo over the full rows and a brighter band running left to right; each stone turns gold as the band passes, then sags, drips and throws a couple of sparks. `glowAt(t)` sets the strength and also warms the frame.
+- **Shorter pause:** `CLEAR_MS` 950 → 720.
+- `Sfx.ZAP` is now a warm falling tone with two soft chimes (no crackle). Lock flash and callout are warm gold instead of white.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

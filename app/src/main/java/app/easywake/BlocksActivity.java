@@ -55,11 +55,19 @@ public class BlocksActivity extends Activity {
     };
     /** The box each shape turns inside. */
     private static final int[] BOX = {4, 4, 3, 3, 3, 3, 3};
-    /** Gem colors: aquamarine, topaz, amethyst, sapphire, fire opal, emerald, ruby. */
-    private static final int[] COLORS = {0xFF1FB6E0, 0xFFF2B01E, 0xFF9A4BEA, 0xFF2F66F5,
-            0xFFFF761A, 0xFF12B565, 0xFFE0103A};
+    /**
+     * Stone colors, kept dark and earthy: patina teal, old gold, plum, slate blue,
+     * burnt copper, moss and garnet.
+     */
+    private static final int[] COLORS = {0xFF2F8A8A, 0xFFB5872B, 0xFF72458C, 0xFF3A5891,
+            0xFFB0562A, 0xFF4B7C3B, 0xFF9C2A30};
+    /** The glow that takes full rows away. */
+    private static final int GOLD = 0xFFE9B94E;
+    private static final int GOLD_HOT = 0xFFFFE7A6;
+    /** A warm off-white, so highlights read as worn rather than polished. */
+    private static final int WARM = 0xFFEADBB8;
     /** How long a full row takes to melt away, and the rows above to settle. */
-    private static final long CLEAR_MS = 950;
+    private static final long CLEAR_MS = 720;
     private static final long SETTLE_MS = 240;
     private static final long POP_MS = 1400;
     private static final long LOCK_MS = 170;
@@ -707,8 +715,9 @@ public class BlocksActivity extends Activity {
     }
 
     /**
-     * Paints one cut gem: a flat table in the middle, four sloped facets around it lit
-     * from the top left, a streak of fire inside and a glint.
+     * Paints one rough-cut stone: a flat table in the middle and four sloped facets lit
+     * softly from the top left, with a matte, speckled, slightly scratched surface
+     * rather than a polished one.
      */
     private static Bitmap gem(int color, int s) {
         Bitmap square = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
@@ -719,55 +728,59 @@ public class BlocksActivity extends Activity {
         float far = s - in;
 
         p.setStyle(Paint.Style.FILL);
-        facet(c, p, path, 0, 0, s, 0, far, in, in, in, mix(color, 0xFFFFFFFF, 0.50f));
-        facet(c, p, path, 0, 0, in, in, in, far, 0, s, mix(color, 0xFFFFFFFF, 0.20f));
-        facet(c, p, path, s, 0, s, s, far, far, far, in, mix(color, 0xFF000000, 0.30f));
+        facet(c, p, path, 0, 0, s, 0, far, in, in, in, mix(color, WARM, 0.24f));
+        facet(c, p, path, 0, 0, in, in, in, far, 0, s, mix(color, WARM, 0.09f));
+        facet(c, p, path, s, 0, s, s, far, far, far, in, mix(color, 0xFF000000, 0.32f));
         facet(c, p, path, 0, s, in, far, far, far, s, s, mix(color, 0xFF000000, 0.52f));
 
-        // The table, a touch lighter toward the light.
-        p.setShader(new LinearGradient(in, in, far, far, mix(color, 0xFFFFFFFF, 0.14f),
-                mix(color, 0xFF000000, 0.16f), Shader.TileMode.CLAMP));
+        // The table, barely lighter toward the light.
+        p.setShader(new LinearGradient(in, in, far, far, mix(color, WARM, 0.05f),
+                mix(color, 0xFF000000, 0.20f), Shader.TileMode.CLAMP));
         c.drawRect(in, in, far, far, p);
         p.setShader(null);
-        // A lit half and a band of fire across it give the table its depth.
-        path.rewind();
-        path.moveTo(in, in);
-        path.lineTo(far, in);
-        path.lineTo(in, far);
-        path.close();
-        p.setColor(0x24FFFFFF);
-        c.drawPath(path, p);
-        path.rewind();
-        path.moveTo(in, far - s * 0.10f);
-        path.lineTo(far - s * 0.10f, in);
-        path.lineTo(far, in + s * 0.04f);
-        path.lineTo(in + s * 0.04f, far);
-        path.close();
-        p.setColor(0x30FFFFFF);
-        c.drawPath(path, p);
 
-        // Facet edges catch the light.
+        // Wear: specks of dirt and dust, the same every time for each color.
+        Random grain = new Random(color);
+        int specks = Math.max(12, s * s / 22);
+        for (int i = 0; i < specks; i++) {
+            float gx = grain.nextFloat() * s;
+            float gy = grain.nextFloat() * s;
+            float gr = s * (0.010f + 0.022f * grain.nextFloat());
+            boolean dark = grain.nextFloat() < 0.68f;
+            p.setColor(dark ? alpha(0xFF000000, 22 + 34 * grain.nextFloat())
+                    : alpha(WARM, 12 + 22 * grain.nextFloat()));
+            c.drawCircle(gx, gy, gr, p);
+        }
+        // A few fine scratches.
         p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1f, s * 0.014f));
+        for (int i = 0; i < 3; i++) {
+            float x0 = grain.nextFloat() * s;
+            float y0 = grain.nextFloat() * s;
+            float len = s * (0.15f + 0.25f * grain.nextFloat());
+            p.setColor(i == 0 ? alpha(WARM, 30) : alpha(0xFF000000, 34));
+            c.drawLine(x0, y0, x0 + len, y0 + len * (0.3f + grain.nextFloat() * 0.5f), p);
+        }
+
+        // Facet edges, worn down.
         p.setStrokeWidth(Math.max(1f, s * 0.022f));
-        p.setColor(0x55FFFFFF);
+        p.setColor(alpha(WARM, 54));
         c.drawLine(0, 0, in, in, p);
         c.drawLine(in, in, far, in, p);
         c.drawLine(in, in, in, far, p);
-        p.setColor(0x26FFFFFF);
+        p.setColor(alpha(WARM, 20));
         c.drawLine(s, 0, far, in, p);
         c.drawLine(0, s, in, far, p);
-        p.setColor(0x40000000);
+        p.setColor(0x55000000);
         c.drawLine(s, s, far, far, p);
         c.drawLine(far, in, far, far, p);
         c.drawLine(in, far, far, far, p);
         p.setStyle(Paint.Style.FILL);
 
-        // The glint.
-        p.setColor(0xB0FFFFFF);
-        RectF r = new RectF(in + s * 0.05f, in + s * 0.05f, in + s * 0.22f, in + s * 0.13f);
+        // Only a dull catch of light where the glint used to be.
+        p.setColor(alpha(WARM, 40));
+        RectF r = new RectF(in + s * 0.05f, in + s * 0.05f, in + s * 0.20f, in + s * 0.11f);
         c.drawOval(r, p);
-        p.setColor(0x66FFFFFF);
-        c.drawCircle(s * 0.13f, s * 0.13f, s * 0.035f, p);
 
         // Stamp it out with rounded corners, then give it a dark rim.
         Bitmap out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
@@ -780,8 +793,8 @@ public class BlocksActivity extends Activity {
         oc.drawRoundRect(r, rad, rad, p);
         p.setShader(null);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(Math.max(1f, s * 0.03f));
-        p.setColor(alpha(mix(color, 0xFF000000, 0.65f), 200));
+        p.setStrokeWidth(Math.max(1f, s * 0.035f));
+        p.setColor(alpha(mix(color, 0xFF000000, 0.72f), 225));
         oc.drawRoundRect(r, rad, rad, p);
         square.recycle();
         return out;
@@ -842,8 +855,6 @@ public class BlocksActivity extends Activity {
         private final Paint stamp = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
-        private final Path path = new Path();
-        private final Random fx = new Random();
         private final Gems gems = new Gems();
         private Shader backdrop;
         private float backdropTop = -1;
@@ -852,8 +863,6 @@ public class BlocksActivity extends Activity {
         BoardView(Context c) {
             super(c);
             stroke.setStyle(Paint.Style.STROKE);
-            stroke.setStrokeJoin(Paint.Join.ROUND);
-            stroke.setStrokeCap(Paint.Cap.ROUND);
             setOnClickListener(new OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -883,76 +892,63 @@ public class BlocksActivity extends Activity {
             paint.setStyle(Paint.Style.FILL);
         }
 
-        /** One jagged bolt along a row, with a soft glow and split colors at its edges. */
-        private void bolt(Canvas cv, float x0, float x1, float cy, float size, long seed,
-                          float k) {
-            fx.setSeed(seed * 0x9E3779B97F4A7C15L);
-            fx.nextFloat();
-            path.rewind();
-            int n = 15;
-            path.moveTo(x0, cy + (fx.nextFloat() - 0.5f) * size * 0.5f);
-            for (int i = 1; i <= n; i++) {
-                float x = x0 + (x1 - x0) * i / n;
-                if (i < n) x += (fx.nextFloat() - 0.5f) * size * 0.3f;
-                path.lineTo(x, cy + (fx.nextFloat() - 0.5f) * size * 0.8f);
-            }
-            stroke.setStrokeWidth(size * 0.24f);
-            stroke.setColor(alpha(0xFF5CC8FF, 60 * k));
-            cv.drawPath(path, stroke);
-            stroke.setStrokeWidth(size * 0.05f);
-            cv.save();
-            cv.translate(size * 0.07f, 0);
-            stroke.setColor(alpha(0xFFFF4DD8, 120 * k));
-            cv.drawPath(path, stroke);
-            cv.translate(-size * 0.14f, 0);
-            stroke.setColor(alpha(0xFF4DFFF0, 120 * k));
-            cv.drawPath(path, stroke);
-            cv.restore();
-            stroke.setStrokeWidth(size * 0.06f);
-            stroke.setColor(alpha(0xFFFFFFFF, 240 * k));
-            cv.drawPath(path, stroke);
+        /** How strong the gold glow is at each point of the clear: quick in, slow out. */
+        private float glowAt(float t) {
+            return clamp(t / 0.12f) * (1 - clamp((t - 0.45f) / 0.5f))
+                    * (clearCount >= 4 ? 1f : 0.75f);
         }
 
         /**
-         * The full rows crackle with static, then each gem sags, runs and drips away.
-         * t goes from 0 to 1 over the clear.
+         * A gold glow swells over the full rows and a brighter band of it runs across;
+         * as it passes, each stone turns to gold, sags, drips and is gone. t goes from
+         * 0 to 1 over the clear.
          */
-        private void melt(Canvas cv, float left, float top, float size, float t, long now) {
+        private void melt(Canvas cv, float left, float top, float size, float t) {
             float width = size * COLS;
-            // The crackle is strongest at the start and gone before the halfway mark.
-            float k = clamp(1 - t / 0.46f) * (clearCount >= 4 ? 1f : 0.8f);
-            long bucket = now / 48;
-            float jitter = k > 0
-                    ? (hash((int) bucket, clearSeed, 7) - 0.5f) * size * 0.10f * k : 0;
+            float glow = glowAt(t);
+            float run = clamp(t / 0.5f);
+            run = run * run * (3 - 2 * run);
+            float runFade = 1 - clamp((t - 0.42f) / 0.14f);
 
             cv.save();
             cv.clipRect(left, top, left + width, top + size * ROWS);
+            paint.setStyle(Paint.Style.FILL);
             for (int r = 0; r < ROWS; r++) {
                 if (!clearRow[r]) continue;
                 float y = top + r * size;
+                // A soft halo around the row, wider and fainter toward its edge.
+                paint.setColor(alpha(GOLD, 30 * glow));
+                rect.set(left, y - size * 0.55f, left + width, y + size * 1.55f);
+                cv.drawRoundRect(rect, size * 0.5f, size * 0.5f, paint);
+                paint.setColor(alpha(GOLD, 44 * glow));
+                rect.set(left, y - size * 0.22f, left + width, y + size * 1.22f);
+                cv.drawRoundRect(rect, size * 0.3f, size * 0.3f, paint);
+
                 for (int c = 0; c < COLS; c++) {
                     if (board[r][c] == 0) continue;
                     int kindIndex = board[r][c] - 1;
                     int color = COLORS[kindIndex];
-                    float x = left + c * size + jitter;
-                    float wait = 0.14f + 0.14f * hash(r, c, clearSeed);
+                    float x = left + c * size;
+                    // The melt follows the bright band from left to right.
+                    float wait = 0.04f + 0.30f * c / (COLS - 1f) + 0.06f * hash(r, c, clearSeed);
                     float u = clamp((t - wait) / (0.97f - wait));
                     float e = u * u * (3 - 2 * u);
                     float fade = 1 - clamp((u - 0.5f) / 0.5f);
-                    // The gem sags into a widening puddle at the foot of its cell.
+                    // The stone sags into a widening puddle at the foot of its cell.
                     float spread = size * 0.12f * e;
                     rect.set(x - spread, y + size * 0.92f * e, x + size + spread, y + size);
                     stamp.setAlpha(Math.round(255 * fade));
                     cv.drawBitmap(gems.get(kindIndex, size), null, rect, stamp);
-                    if (e > 0.02f) {
-                        // A hot skin on top of the melt.
-                        float skin = Math.min(size * 0.16f, rect.height() * 0.5f);
-                        rect.bottom = rect.top + skin;
-                        paint.setStyle(Paint.Style.FILL);
-                        paint.setColor(alpha(mix(color, 0xFFFFFFFF, 0.7f), 150 * e * fade));
-                        cv.drawRoundRect(rect, skin / 2, skin / 2, paint);
+                    // It turns to gold as it goes.
+                    float turn = clamp(u / 0.3f);
+                    if (turn > 0) {
+                        float inset = size * 0.045f * (1 - e);
+                        rect.inset(inset, Math.min(inset, rect.height() * 0.2f));
+                        float rad = Math.min(size * 0.17f, rect.height() / 2);
+                        paint.setColor(alpha(mix(GOLD, GOLD_HOT, e), 215 * turn * fade));
+                        cv.drawRoundRect(rect, rad, rad, paint);
                     }
-                    // Drips run down from the foot of the gem, stretching as they fall.
+                    // Drips of it run down, stretching as they fall.
                     for (int d = 0; d < 3; d++) {
                         float begin = 0.08f + 0.42f * hash(r * 31 + d, c, clearSeed + 3);
                         if (u <= begin) continue;
@@ -962,41 +958,33 @@ public class BlocksActivity extends Activity {
                         float head = y + size * 0.9f + size * (0.15f + 2.7f * v * v);
                         float length = size * (0.2f + 0.75f * v);
                         rect.set(cx - w / 2, head - length, cx + w / 2, head);
-                        paint.setColor(alpha(mix(color, 0xFFFFFFFF, 0.28f),
-                                230 * (1 - v) * (1 - v * 0.4f)));
+                        paint.setColor(alpha(mix(color, GOLD, 0.7f),
+                                220 * (1 - v) * (1 - v * 0.4f)));
                         cv.drawRoundRect(rect, w / 2, w / 2, paint);
-                        paint.setColor(alpha(0xFFFFFFFF, 120 * (1 - v)));
-                        cv.drawCircle(cx - w * 0.15f, head - w * 0.55f, w * 0.16f, paint);
+                    }
+                    // And a couple of sparks lift off.
+                    for (int d = 0; d < 2; d++) {
+                        float begin = 0.05f + 0.4f * hash(c, r * 13 + d, clearSeed + 5);
+                        if (u <= begin) continue;
+                        float v = (u - begin) / (1 - begin);
+                        float mx = x + size * hash(r * 7 + d, c, clearSeed + 9);
+                        float my = y + size * 0.4f - size * 1.7f * v;
+                        paint.setColor(alpha(GOLD_HOT, 210 * (1 - v) * clamp(v / 0.1f)));
+                        cv.drawCircle(mx, my, size * 0.055f * (1 - v * 0.5f), paint);
                     }
                 }
-                if (k > 0) {
-                    // The row flares and static runs along it.
-                    float flick = hash((int) bucket, r, clearSeed);
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(alpha(0xFFDDF4FF, 120 * k * flick));
-                    cv.drawRect(left, y, left + width, y + size, paint);
-                    if (flick > 0.25f) {
-                        bolt(cv, left, left + width, y + size / 2, size,
-                                bucket * 131 + r * 7 + clearSeed, k);
-                    }
-                    if (clearCount >= 4 && flick > 0.55f) {
-                        bolt(cv, left, left + width, y + size / 2, size,
-                                bucket * 577 + r * 13 + clearSeed, k * 0.7f);
-                    }
-                }
-            }
-            if (k > 0) {
-                // Interference: a few thin bright bands flicker across the whole board.
-                paint.setStyle(Paint.Style.FILL);
-                for (int i = 0; i < 4; i++) {
-                    float by = top + size * ROWS * hash((int) bucket, i, clearSeed + 11);
-                    float bh = size * (0.04f + 0.14f * hash(i, (int) bucket, clearSeed));
-                    paint.setColor(alpha(0xFFBFE9FF, 26 * k));
-                    cv.drawRect(left, by, left + width, by + bh, paint);
-                }
-                if (clearCount >= 4) {
-                    paint.setColor(alpha(0xFFFFFFFF, 14 * k));
-                    cv.drawRect(left, top, left + width, top + size * ROWS, paint);
+
+                // The glow lies over the row, with the bright band running along it.
+                paint.setColor(alpha(GOLD, 60 * glow));
+                cv.drawRect(left, y, left + width, y + size, paint);
+                if (runFade > 0) {
+                    float bx = left + width * (run * 1.3f - 0.15f);
+                    paint.setColor(alpha(GOLD_HOT, 34 * runFade));
+                    cv.drawRect(bx - size * 1.1f, y, bx + size * 1.1f, y + size, paint);
+                    paint.setColor(alpha(GOLD_HOT, 60 * runFade));
+                    cv.drawRect(bx - size * 0.6f, y, bx + size * 0.6f, y + size, paint);
+                    paint.setColor(alpha(GOLD_HOT, 110 * runFade));
+                    cv.drawRect(bx - size * 0.2f, y, bx + size * 0.2f, y + size, paint);
                 }
             }
             cv.restore();
@@ -1077,7 +1065,7 @@ public class BlocksActivity extends Activity {
                 } else {
                     moving = true;
                     paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(alpha(0xFFFFFFFF, 130 * (1 - q)));
+                    paint.setColor(alpha(GOLD_HOT, 75 * (1 - q)));
                     float gap = size * 0.045f;
                     for (int[] cell : lockCells) {
                         if (cell[1] < 0) continue;
@@ -1093,13 +1081,13 @@ public class BlocksActivity extends Activity {
             if (clearing) {
                 moving = true;
                 float t = clamp((now - clearStart) / (float) CLEAR_MS);
-                melt(cv, left, top, size, t, now);
-                flash = clamp(1 - t / 0.46f) * (clearCount >= 4 ? 1f : 0.5f);
+                melt(cv, left, top, size, t);
+                flash = glowAt(t);
             }
 
-            // The frame, which brightens while the static is running.
+            // The frame, which warms to gold while the glow is up.
             stroke.setStrokeWidth(Math.max(2f, size * 0.05f));
-            stroke.setColor(alpha(mix(Ui.ACCENT, 0xFFFFFFFF, flash * 0.6f), 110 + 140 * flash));
+            stroke.setColor(alpha(mix(Ui.ACCENT, GOLD_HOT, flash * 0.7f), 110 + 120 * flash));
             rect.set(left, top, right, bottom);
             cv.drawRoundRect(rect, size * 0.3f, size * 0.3f, stroke);
 
@@ -1120,11 +1108,11 @@ public class BlocksActivity extends Activity {
                     paint.setLetterSpacing(0.16f);
                     paint.setShadowLayer(size * 0.35f, 0, 0, alpha(0xFF000000, 230 * show));
                     paint.setTextSize(size * 1.15f);
-                    paint.setColor(alpha(0xFFFFFFFF, 255 * show));
+                    paint.setColor(alpha(GOLD_HOT, 255 * show));
                     cv.drawText(popTop, cx, cy, paint);
                     paint.setLetterSpacing(0.06f);
                     paint.setTextSize(size * 0.72f);
-                    paint.setColor(alpha(Ui.ACCENT, 255 * show));
+                    paint.setColor(alpha(WARM, 255 * show));
                     cv.drawText(popSub, cx, cy + size * 0.95f, paint);
                     paint.clearShadowLayer();
                     paint.setLetterSpacing(0f);

@@ -58,21 +58,16 @@ public class EconActivity extends Activity {
     private static final int[] GROUP = {1, 1, 2, 2, 2, 4, 3};
     private static final String[] FILTERS = {"All", "Fed", "Inflation", "Jobs", "Growth"};
 
-    // Each date is year*10000 + month*100 + day.
-    private static final int[] FED_DAYS = {20261209, 20270127, 20270317, 20270428, 20270609,
-            20270728, 20270915, 20271027, 20271208};
+    // Each date is year*10000 + month*100 + day. The lists live in Econ, shared with
+    // the Week ahead screen.
+    private static final int[] FED_DAYS = Econ.FED_DAYS;
     /** Minutes come out three weeks after each decision. */
-    private static final int[] MINUTES_DAYS = {20261230, 20270217, 20270407, 20270519,
-            20270630, 20270818, 20271006, 20271117, 20271229};
-    private static final int[] CPI_DAYS = {20261210, 20270113, 20270211, 20270310, 20270413,
-            20270512, 20270610, 20270714, 20270811, 20270914, 20271014, 20271110, 20271210};
-    private static final int[] PPI_DAYS = {20261215, 20270114, 20270212, 20270312, 20270414,
-            20270513, 20270611, 20270715, 20270810, 20270910, 20271015, 20271112, 20271215};
-    private static final int[] JOBS_DAYS = {20261204, 20270108, 20270205, 20270305, 20270402,
-            20270507, 20270604, 20270702, 20270806, 20270903, 20271008, 20271105, 20271203};
+    private static final int[] MINUTES_DAYS = Econ.MINUTES_DAYS;
+    private static final int[] CPI_DAYS = Econ.CPI_DAYS;
+    private static final int[] PPI_DAYS = Econ.PPI_DAYS;
+    private static final int[] JOBS_DAYS = Econ.JOBS_DAYS;
     /** GDP and the PCE report come out together. */
-    private static final int[] BEA_DAYS = {20261223, 20270128, 20270225, 20270331, 20270429,
-            20270527, 20270625, 20270729, 20270825, 20270930, 20271028, 20271124, 20271222};
+    private static final int[] BEA_DAYS = Econ.BEA_DAYS;
     private static final String[] GDP_LABELS = {
             "3rd quarter 2026, third estimate", "4th quarter 2026, advance estimate",
             "4th quarter 2026, second estimate", "4th quarter 2026, third estimate",

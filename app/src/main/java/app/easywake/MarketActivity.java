@@ -152,6 +152,7 @@ public class MarketActivity extends Activity {
         body.addView(tool("Paper trading", "m_paper"), Ui.full(this, 10));
         body.addView(tool("Price alerts", "m_alerts"), Ui.full(this, 10));
         body.addView(tool("Economic calendar", "m_econ"), Ui.full(this, 10));
+        body.addView(weekRow(), Ui.full(this, 10));
 
         body.addView(Ui.heading(this, "Indexes"), Ui.full(this, 24));
         for (MarketData.Sym s : MarketData.INDEXES) addCard(s, true, false);
@@ -209,6 +210,32 @@ public class MarketActivity extends Activity {
                 } else {
                     Toast.makeText(MarketActivity.this, "Unlock this on the Market branch "
                             + "of the skill tree.", Toast.LENGTH_LONG).show();
+                    startActivity(new android.content.Intent(MarketActivity.this,
+                            TreeActivity.class));
+                }
+            }
+        });
+        return row.view;
+    }
+
+    /** Opens Week ahead, which comes with the Economic calendar unlock. */
+    private View weekRow() {
+        boolean owned = Tree.owned(this, "m_econ");
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        int mon = Econ.weekStart(now);
+        Ui.Row row = Ui.row(this, "Week ahead", owned
+                ? Econ.rating(Econ.level(Econ.between(mon, Econ.addDays(mon, 4))))
+                : "Locked");
+        row.view.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (Tree.owned(MarketActivity.this, "m_econ")) {
+                    startActivity(new android.content.Intent(MarketActivity.this,
+                            WeekActivity.class));
+                } else {
+                    Toast.makeText(MarketActivity.this, "Week ahead comes with the "
+                            + "Economic calendar on the Market branch of the skill tree.",
+                            Toast.LENGTH_LONG).show();
                     startActivity(new android.content.Intent(MarketActivity.this,
                             TreeActivity.class));
                 }

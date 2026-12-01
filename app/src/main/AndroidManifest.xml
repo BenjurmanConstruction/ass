@@ -192,6 +192,11 @@
             android:screenOrientation="portrait" />
 
         <activity
+            android:name=".WeekActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".Slot2Activity"
             android:exported="false"
             android:screenOrientation="portrait" />
@@ -277,6 +282,10 @@
 
         <receiver
             android:name=".ReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".WeekReceiver"
             android:exported="false" />
 
         <receiver

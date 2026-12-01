@@ -14,6 +14,7 @@ public class App extends Application {
         Ui.loadTheme(this);
         MarketData.netOff = Prefs.getInt(this, "netOff", 0) == 1;
         Alerts.schedule(this);
+        WeekAlerts.schedule(this);
         refundRemoved();
     }
 

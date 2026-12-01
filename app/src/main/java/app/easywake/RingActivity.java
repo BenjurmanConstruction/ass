@@ -70,6 +70,11 @@ public class RingActivity extends Activity {
 
         String memoText = MemoActivity.alarmText(this);
         String todays = Events.todayText(this);
+        if (Tree.owned(this, "m_econ")) {
+            // Market-moving reports due today go on top of your own events.
+            String econ = Econ.todayText(java.util.Calendar.getInstance());
+            if (!econ.isEmpty()) todays = todays.isEmpty() ? econ : econ + "\n" + todays;
+        }
         if (!todays.isEmpty()) {
             memoText = "Today:\n" + todays + (memoText.isEmpty() ? "" : "\n\n" + memoText);
         }

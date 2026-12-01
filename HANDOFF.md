@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v42**.
+- Latest release: **v43**.
 
 ## Standing rules
 
@@ -385,6 +385,19 @@ player name and uninstall.
   - Volume bars take 18% of the height under the price. Day separators on intraday charts; last-price dotted line with a tag on the axis; legend shows PRE-MARKET / AFTER HOURS.
 - **`MarketData.fetchBars(symbol, bar, extended)`:** 1m (5d), 5m (1mo), 15m (1mo), 60m (6mo), 1d (5y), 1wk (10y), 1mo (max), enough history for a 200 MA. Series gains `gmtOffset`, `sesStart`, `sesEnd` (regular hours in exchange minutes).
 - **Off-device checks:** `tools/chart-preview/ChartPreview` (Java2D pen with fake 5-day pre/post data, renders any size) and `TChart` (session count, VWAP resets, MA200 start, grid steps). Compile them against a MarketData stub that has just Series and `intraday()`.
+
+### v43: Week ahead (market movers, rate odds, heads-ups)
+- **`WeekActivity`** (Market → Tools → "Week ahead"; comes with the `m_econ` unlock, no new tree node). The row shows the verdict for the week.
+  - Verdict card: Big week (a very-high-impact report) / Worth watching / Quiet week, the movers, and one line about next week.
+  - Rate odds card: what traders expect from the next Fed decision (`RateOdds`).
+  - Day by day, Mon–Fri (on a weekend it shows the coming week): each report with its time in the phone's zone and a hawkish / dovish line. Events from the app's own Calendar show on their day, so one-off things (hearings, earnings) can be added by hand.
+  - Next week list, two heads-up switches, buttons to the Economic calendar and the Calendar.
+- **`Econ`** (no Android): the date tables now live here and `EconActivity` points at them, so there is one copy to update. Also `LEVEL`, `ET_MINUTES`, the `HAWK` / `DOVE` playbook text, `weekStart`, `between`, `sunday()`, `reminder()`, `nextAlert()`, `todayText()`.
+- **`RateOdds`**: FedWatch-style sum. Fed funds future for the meeting month from Yahoo (`ZQ` + month letter + 2-digit year + `.CBT`, e.g. `ZQZ26.CBT`), today's overnight rate from FRED `DFF`. New rate = (month average × days − old rate × meeting day) / days left. If fewer than 10 days are left after the meeting and the next month has no meeting, it reads the next month's contract instead. **Not yet checked against live data on a phone**: if the card says it couldn't work out the odds, the Yahoo ticker is the first thing to look at.
+- **Heads-ups** (`WeekAlerts`, `WeekReceiver`, channel "Week ahead"): Sunday 6 PM summary of the week, and one an hour before each High / Very high report. One alarm waits at a time and sets the next when it fires. Prefs `weekSun`, `weekMorn` (both default on). Rescheduled from `App` and `BootReceiver`.
+- **Wake screen:** `RingActivity` lists today's reports above your own events (only with `m_econ`).
+- **Checks:** `tools/week-check/TWeek` (weekday dates, week picking, heads-up order, wording, odds sums). Compile with `Econ`, `RateOdds` and a MarketData stub that has `Sym`, `Series`, `fetch()` and `http()`.
+- No consensus forecasts and no news feed: nothing free and keyless supplies them. Ideas: a `week.json` Claude writes each Sunday that the app downloads.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

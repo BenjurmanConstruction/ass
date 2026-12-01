@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v43**.
+- Latest release: **v44**.
 
 ## Standing rules
 
@@ -398,6 +398,15 @@ player name and uninstall.
 - **Wake screen:** `RingActivity` lists today's reports above your own events (only with `m_econ`).
 - **Checks:** `tools/week-check/TWeek` (weekday dates, week picking, heads-up order, wording, odds sums). Compile with `Econ`, `RateOdds` and a MarketData stub that has `Sym`, `Series`, `fetch()` and `http()`.
 - No consensus forecasts and no news feed: nothing free and keyless supplies them. Ideas: a `week.json` Claude writes each Sunday that the app downloads.
+
+### v44: Block Drop gems and the melt
+- **Gems:** `BlocksActivity.gem(color, size)` paints a step-cut gem (table, four lit facets, a band of fire, a glint, dark rim) into a bitmap; `Gems` keeps the seven at the view's cell size and they are stamped each frame. Colors: aquamarine bar, topaz square, amethyst tee, sapphire and fire-opal hooks, emerald and ruby steps.
+- **The melt:** a full row no longer vanishes. `land()` marks `clearRow[]`, pays score and coupons at once, sets `clearing` (with `running` false, so every control is ignored) and posts `endClear` after `CLEAR_MS` (950). `BoardView.melt()` draws static first (jagged bolts with split-color edges, a row flare, thin bands across the board; stronger on four rows), then each gem sags into a puddle and drips. `finishClear()` then collapses the rows, records `fallBy[]` so the rows above ease down over `SETTLE_MS` (240), deals the next shape and restarts the tick.
+  - Pausing or leaving the app mid-melt calls `finishClear()` first. `newGame()` resets all of it.
+  - Fall speed, scoring, coupons and KP are unchanged. Owner asked for the melt to be slow enough to admire.
+- **Extras:** a white flash where a shape locks; a callout above the rows (SINGLE / DOUBLE / TRIPLE / FOUR!, coupons won, LEVEL n or STREAK xN for clears on consecutive shapes); `Sfx.ZAP` (crackle, buzz, falling tone; plays in "Sound: on" only).
+- **Look:** dark gradient well with a hairline frame in the accent color that brightens during the static; NEXT sits in a card and is centered on the shape; side panel is caption-over-number (ROWS, LEVEL with a ten-row progress bar, BEST, WON, WALLET); DROP is the gold button. Owner likes the score size as it is.
+- **Checked off the phone** with a throwaway Java2D stand-in for android.graphics (not in the repo): rendered the gems and melt frames, and ran 600 random boards to confirm rows collapse and score exactly as before.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

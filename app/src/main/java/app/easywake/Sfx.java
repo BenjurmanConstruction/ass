@@ -37,7 +37,9 @@ final class Sfx {
     static final int CLACK = 16, RAIL = 17, POCKET = 18, CUE = 19;
     /** Tires screeching. */
     static final int SKID = 20;
-    private static final int COUNT = 21;
+    /** Block Drop: static crackling over a row, then a falling molten tone. */
+    static final int ZAP = 21;
+    private static final int COUNT = 22;
 
     private static final int SR = 22050;
     private static final AudioTrack[] TRACKS = new AudioTrack[COUNT];
@@ -335,6 +337,33 @@ final class Sfx {
                 burst(b, r, 0, 0.03, 0.35, 0.3);
                 break;
             }
+            case ZAP: {
+                b = new float[(int) (0.95 * SR)];
+                Random r = new Random(21);
+                double gate = 0;
+                double phase = 0;
+                for (int i = 0; i < b.length; i++) {
+                    double t = i / (double) SR;
+                    // Crackle: noise switched on and off in tiny chunks, dying away.
+                    if (i % 150 == 0) gate = r.nextDouble() < 0.42 ? 1 : 0;
+                    double crack = t < 0.42
+                            ? (r.nextDouble() * 2 - 1) * gate * Math.exp(-t * 5) * 0.55 : 0;
+                    // Mains buzz under it.
+                    double buzz = t < 0.5
+                            ? Math.signum(Math.sin(2 * Math.PI * 120 * t)) * 0.12
+                            * Math.exp(-t * 6) : 0;
+                    // The melt: a soft tone sliding down as the row runs away.
+                    double glide = 0;
+                    if (t > 0.14) {
+                        double u = (t - 0.14) / 0.81;
+                        double f = 560 * Math.pow(130.0 / 560, u);
+                        phase += 2 * Math.PI * f / SR;
+                        glide = Math.sin(phase) * 0.4 * Math.sin(Math.PI * Math.min(1, u));
+                    }
+                    b[i] = (float) (crack + buzz + glide);
+                }
+                break;
+            }
             case WHOOSH: {
                 b = new float[(int) (0.2 * SR)];
                 Random r = new Random(10);
@@ -355,7 +384,8 @@ final class Sfx {
         for (float v : b) peak = Math.max(peak, Math.abs(v));
         // Kept well under full volume: these sit behind the game, not on top of it.
         float[] loudness = {0.3f, 0.45f, 0.5f, 0.55f, 0.25f, 0.3f, 0.35f, 0.3f, 0.3f,
-                0.5f, 0.2f, 0.35f, 0.55f, 0.4f, 0.7f, 0.45f, 0.6f, 0.3f, 0.55f, 0.4f, 0.35f};
+                0.5f, 0.2f, 0.35f, 0.55f, 0.4f, 0.7f, 0.45f, 0.6f, 0.3f, 0.55f, 0.4f, 0.35f,
+                0.3f};
         float scale = loudness[id] / peak;
         short[] out = new short[b.length];
         for (int i = 0; i < b.length; i++) out[i] = (short) (b[i] * scale * 32767);

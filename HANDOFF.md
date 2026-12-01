@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v45**.
+- Latest release: **v46**.
 
 ## Standing rules
 
@@ -414,6 +414,13 @@ player name and uninstall.
 - **Gold glow replaces the static:** `bolt()` and all the interference are gone. `melt()` draws a gold halo over the full rows and a brighter band running left to right; each stone turns gold as the band passes, then sags, drips and throws a couple of sparks. `glowAt(t)` sets the strength and also warms the frame.
 - **Shorter pause:** `CLEAR_MS` 950 → 720.
 - `Sfx.ZAP` is now a warm falling tone with two soft chimes (no crackle). Lock flash and callout are warm gold instead of white.
+
+### v46: Block Drop crucible and ember (owner's idea)
+- **Crucible:** the level bar under LEVEL is now a little pot (`Crucible`) that fills with gold over the ten rows of a level; its rim glows while an ember is waiting or in play.
+- **Ember:** crossing each ten rows sets `owed++`; `spawn()` then puts `EMBER` (kind 7) into NEXT instead of drawing from the bag. It is a single cell (all four `cells` on one spot), can't be turned, and is never written to the board. A gold ring at its landing spot shows its reach.
+- **Landing:** `land()` hands off to `detonate()`: every stone whose center is within `EMBER_REACH2` (5, about 2.2 cells) is marked in `blastMask`, scores 10 × level each, and pays a tenth of that in coupons. It reuses the clear hold (`clearing` with `blast` true); `melt()` draws a gold burst and melts the marked stones outward from the middle; `finishClear()` just empties those cells. **Nothing above the hole falls.** Callout: MELTDOWN, stones, coupons.
+- `COLORS` has an eighth entry for the ember; `SHAPES` and `BOX` still have seven, so anything indexing them must skip `EMBER`. `Sfx.BOOM` plays quietly with `Sfx.ZAP`.
+- Checked off the phone: earning, NEXT, reach, payout, empty-board ember, pause mid-blast, and that the bag never deals an ember.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

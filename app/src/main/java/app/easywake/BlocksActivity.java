@@ -60,7 +60,15 @@ public class BlocksActivity extends Activity {
      * burnt copper, moss and garnet.
      */
     private static final int[] COLORS = {0xFF2F8A8A, 0xFFB5872B, 0xFF72458C, 0xFF3A5891,
-            0xFFB0562A, 0xFF4B7C3B, 0xFF9C2A30};
+            0xFFB0562A, 0xFF4B7C3B, 0xFF9C2A30, 0xFFE9B94E};
+    /**
+     * The ember: a single molten block you earn by filling the crucible (every ten
+     * rows). It is not one of the seven shapes in the bag; it melts every stone within
+     * reach of where it lands. Its color is the last entry in COLORS.
+     */
+    private static final int EMBER = 7;
+    /** Stones whose centers are within this many cells (squared) of the ember melt. */
+    private static final int EMBER_REACH2 = 5;
     /** The glow that takes full rows away. */
     private static final int GOLD = 0xFFE9B94E;
     private static final int GOLD_HOT = 0xFFFFE7A6;
@@ -96,6 +104,13 @@ public class BlocksActivity extends Activity {
     private int clearCount;
     private int clearSeed;
     private final boolean[] clearRow = new boolean[ROWS];
+    // An ember going off uses the same hold-and-melt as a row clear, on a patch of cells.
+    private boolean blast;
+    private int blastCol;
+    private int blastRow;
+    private final boolean[][] blastMask = new boolean[ROWS][COLS];
+    /** Embers earned but not yet dealt. */
+    private int owed;
     /** After a clear, how many rows each row of the board has just fallen. */
     private final int[] fallBy = new int[ROWS];
     private long settleStart;
@@ -118,7 +133,7 @@ public class BlocksActivity extends Activity {
     private TextView bestText;
     private TextView wonText;
     private TextView walletText;
-    private Meter levelMeter;
+    private Crucible crucible;
     private Button pauseBtn;
 
     private final Runnable endClear = new Runnable() {
@@ -176,11 +191,11 @@ public class BlocksActivity extends Activity {
         side.addView(scoreText, sp);
         rowsText = stat(side, "ROWS");
         levelText = stat(side, "LEVEL");
-        levelMeter = new Meter(this);
-        LinearLayout.LayoutParams lm = new LinearLayout.LayoutParams(Ui.dp(this, 60),
-                Ui.dp(this, 4));
-        lm.topMargin = Ui.dp(this, 3);
-        side.addView(levelMeter, lm);
+        crucible = new Crucible(this);
+        LinearLayout.LayoutParams lm = new LinearLayout.LayoutParams(Ui.dp(this, 46),
+                Ui.dp(this, 36));
+        lm.topMargin = Ui.dp(this, 5);
+        side.addView(crucible, lm);
         bestText = stat(side, "BEST");
         wonText = stat(side, "WON");
         walletText = stat(side, "WALLET");
@@ -381,6 +396,8 @@ public class BlocksActivity extends Activity {
         handler.removeCallbacks(endClear);
         java.util.Arrays.fill(clearRow, false);
         java.util.Arrays.fill(fallBy, 0);
+        clearBlast();
+        owed = 0;
         settleStart = 0;
         lockStart = 0;
         popStart = 0;
@@ -403,15 +420,29 @@ public class BlocksActivity extends Activity {
         return bag.remove(bag.size() - 1);
     }
 
+    private void clearBlast() {
+        blast = false;
+        for (boolean[] row : blastMask) java.util.Arrays.fill(row, false);
+    }
+
     private void spawn() {
         kind = nextKind;
-        nextKind = draw();
-        cells = new int[4][2];
-        for (int i = 0; i < 4; i++) {
-            cells[i][0] = SHAPES[kind][i][0];
-            cells[i][1] = SHAPES[kind][i][1];
+        if (owed > 0) {
+            // An earned ember goes into NEXT, so you see it coming.
+            owed--;
+            nextKind = EMBER;
+        } else {
+            nextKind = draw();
         }
-        px = (COLS - BOX[kind]) / 2;
+        // The ember is one cell: its four cells all sit on the same spot.
+        cells = new int[4][2];
+        if (kind != EMBER) {
+            for (int i = 0; i < 4; i++) {
+                cells[i][0] = SHAPES[kind][i][0];
+                cells[i][1] = SHAPES[kind][i][1];
+            }
+        }
+        px = kind == EMBER ? COLS / 2 - 1 : (COLS - BOX[kind]) / 2;
         py = kind == 0 ? -1 : 0;
         if (!fits(cells, px, py)) gameOver();
     }
@@ -436,7 +467,7 @@ public class BlocksActivity extends Activity {
     }
 
     private void turn() {
-        if (!running || kind == 1) return;
+        if (!running || kind == 1 || kind == EMBER) return;
         int n = BOX[kind];
         int[][] turned = new int[4][2];
         for (int i = 0; i < 4; i++) {
@@ -478,7 +509,54 @@ public class BlocksActivity extends Activity {
         return y;
     }
 
+    /** The ember lands: every stone within reach melts, and the ember goes with them. */
+    private void detonate() {
+        long now = SystemClock.uptimeMillis();
+        blastCol = px + cells[0][0];
+        blastRow = py + cells[0][1];
+        int melted = 0;
+        for (int r = 0; r < ROWS; r++) {
+            for (int c = 0; c < COLS; c++) {
+                int dx = c - blastCol;
+                int dy = r - blastRow;
+                blastMask[r][c] = board[r][c] != 0 && dx * dx + dy * dy <= EMBER_REACH2;
+                if (blastMask[r][c]) melted++;
+            }
+        }
+        // Ten points a stone, times the level, and a tenth of that in coupons as usual.
+        int points = 10 * melted * level();
+        score += points;
+        int pay = points / 10;
+        Wallet.addCoupons(this, pay);
+        won += pay;
+        Sfx.play(this, Sfx.BOOM, 0.45f);
+        Sfx.play(this, Sfx.ZAP);
+        boardView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+
+        popTop = "MELTDOWN";
+        popSub = melted == 0 ? "nothing in reach"
+                : melted + (melted == 1 ? " stone" : " stones") + "   +"
+                + String.format(Locale.US, "%,d", pay) + " FC";
+        popRow = Math.max(4, blastRow - 2);
+        popStart = now;
+
+        lockStart = 0;
+        blast = true;
+        clearCount = 4;
+        clearSeed = rnd.nextInt(100000);
+        clearStart = now;
+        clearing = true;
+        running = false;
+        handler.removeCallbacks(tick);
+        handler.postDelayed(endClear, CLEAR_MS);
+        paint();
+    }
+
     private void land() {
+        if (kind == EMBER) {
+            detonate();
+            return;
+        }
         long now = SystemClock.uptimeMillis();
         for (int i = 0; i < 4; i++) {
             int cy = py + cells[i][1];
@@ -519,6 +597,8 @@ public class BlocksActivity extends Activity {
         int pay = worth[cleared] * level() / 10;
         Wallet.addCoupons(this, pay);
         won += pay;
+        // Every tenth row tips the crucible: one ember is on its way.
+        if (lines / 10 < (lines + cleared) / 10) owed++;
         lines += cleared;
         streak++;
         Sfx.play(this, cleared >= 4 ? Sfx.BIG_WIN : Sfx.WIN);
@@ -527,7 +607,7 @@ public class BlocksActivity extends Activity {
 
         popTop = CLEAR_NAMES[cleared];
         popSub = "+" + String.format(Locale.US, "%,d", pay) + " FC"
-                + (level() > levelBefore ? "   LEVEL " + level()
+                + (level() > levelBefore ? "   EMBER EARNED"
                 : (streak > 1 ? "   STREAK x" + streak : ""));
         popRow = topRow;
         popStart = now;
@@ -548,19 +628,29 @@ public class BlocksActivity extends Activity {
         if (!clearing) return;
         clearing = false;
         handler.removeCallbacks(endClear);
-        int write = ROWS - 1;
-        for (int r = ROWS - 1; r >= 0; r--) {
-            if (clearRow[r]) continue;
-            if (write != r) System.arraycopy(board[r], 0, board[write], 0, COLS);
-            fallBy[write] = write - r;
-            write--;
+        if (blast) {
+            // An ember leaves a hole; nothing above it falls.
+            for (int r = 0; r < ROWS; r++) {
+                for (int c = 0; c < COLS; c++) {
+                    if (blastMask[r][c]) board[r][c] = 0;
+                }
+            }
+            clearBlast();
+        } else {
+            int write = ROWS - 1;
+            for (int r = ROWS - 1; r >= 0; r--) {
+                if (clearRow[r]) continue;
+                if (write != r) System.arraycopy(board[r], 0, board[write], 0, COLS);
+                fallBy[write] = write - r;
+                write--;
+            }
+            for (int r = write; r >= 0; r--) {
+                java.util.Arrays.fill(board[r], 0);
+                fallBy[r] = 0;
+            }
+            java.util.Arrays.fill(clearRow, false);
+            settleStart = SystemClock.uptimeMillis();
         }
-        for (int r = write; r >= 0; r--) {
-            java.util.Arrays.fill(board[r], 0);
-            fallBy[r] = 0;
-        }
-        java.util.Arrays.fill(clearRow, false);
-        settleStart = SystemClock.uptimeMillis();
         running = true;
         spawn();
         if (running) {
@@ -640,6 +730,12 @@ public class BlocksActivity extends Activity {
                         + "more rows at once scores more: 100, 300, 500, then 800 for "
                         + "four, times your level. Every 10 rows the level goes up and "
                         + "the shapes fall faster.\n\n"
+                        + "The crucible under LEVEL fills with gold as you clear rows. "
+                        + "Every 10 rows it tips and an ember shows up in NEXT: a single "
+                        + "glowing block that melts every stone within about two cells of "
+                        + "where it lands (the gold ring shows its reach). Melted stones "
+                        + "score 10 each, times your level. Nothing above the hole falls, "
+                        + "and it can't be turned.\n\n"
                         + "Every clear pays Fun Coupons right away: a tenth of the points "
                         + "(10 for one row at level 1, 80 for four, more at higher levels).\n\n"
                         + "Every 2 rows cleared earns 1 Knowledge Point when the game "
@@ -652,7 +748,8 @@ public class BlocksActivity extends Activity {
         scoreText.setText(String.format(Locale.US, "%,d", score));
         rowsText.setText(String.valueOf(lines));
         levelText.setText(String.valueOf(level()));
-        levelMeter.set((lines % 10) / 10f);
+        crucible.set((lines % 10) / 10f, owed > 0 || nextKind == EMBER
+                || (kind == EMBER && !over));
         bestText.setText(compact(Math.max(score, Prefs.getInt(this, "blocksBest", 0))));
         wonText.setText(compact(won));
         walletText.setText(compact(Wallet.coupons(this)));
@@ -810,7 +907,7 @@ public class BlocksActivity extends Activity {
             if (s != size) {
                 for (int i = 0; i < art.length; i++) {
                     if (art[i] != null) art[i].recycle();
-                    art[i] = gem(COLORS[i], s);
+                    art[i] = i == EMBER ? ember(s) : gem(COLORS[i], s);
                 }
                 size = s;
             }
@@ -818,34 +915,102 @@ public class BlocksActivity extends Activity {
         }
     }
 
-    /** The thin bar under LEVEL: how far through the ten rows of this level you are. */
-    final class Meter extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF rect = new RectF();
-        private float part;
+    /** A lump of molten gold: bright at the heart, cooling to a dark crust. */
+    private static Bitmap ember(int s) {
+        Bitmap out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float m = s / 2f;
+        int[] rings = {0xFF5A200C, 0xFF9A4316, 0xFFD27F26, GOLD, GOLD_HOT};
+        float[] reach = {0.46f, 0.41f, 0.33f, 0.23f, 0.11f};
+        for (int i = 0; i < rings.length; i++) {
+            p.setColor(rings[i]);
+            c.drawCircle(m, m, s * reach[i], p);
+        }
+        Random g = new Random(7);
+        p.setColor(0xA02A1006);
+        for (int i = 0; i < 7; i++) {
+            double ang = g.nextDouble() * Math.PI * 2;
+            float far = s * (0.27f + 0.13f * g.nextFloat());
+            c.drawCircle(m + (float) Math.cos(ang) * far, m + (float) Math.sin(ang) * far,
+                    s * (0.025f + 0.025f * g.nextFloat()), p);
+        }
+        return out;
+    }
 
-        Meter(Context c) {
+    /**
+     * The crucible under LEVEL: it fills with gold over the ten rows of a level, and
+     * its rim glows while an ember is waiting or in play.
+     */
+    final class Crucible extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private float part;
+        private boolean ready;
+
+        Crucible(Context c) {
             super(c);
         }
 
-        void set(float p) {
-            if (p != part) {
+        void set(float p, boolean r) {
+            if (p != part || r != ready) {
                 part = p;
+                ready = r;
                 invalidate();
             }
         }
 
+        private void pot(float cx, float halfTop, float halfBottom, float y0, float y1,
+                         float from) {
+            // The pot narrows toward its foot; "from" is the level to start drawing at.
+            float half = halfBottom + (halfTop - halfBottom) * (y1 - from) / (y1 - y0);
+            path.rewind();
+            path.moveTo(cx - half, from);
+            path.lineTo(cx + half, from);
+            path.lineTo(cx + halfBottom, y1);
+            path.lineTo(cx - halfBottom, y1);
+            path.close();
+        }
+
         @Override
         protected void onDraw(Canvas cv) {
+            float w = getWidth();
             float h = getHeight();
-            rect.set(0, 0, getWidth(), h);
-            paint.setColor(0x33FFFFFF);
-            cv.drawRoundRect(rect, h / 2, h / 2, paint);
+            float cx = w / 2f;
+            float line = Math.max(2f, h * 0.05f);
+            float y0 = h * 0.12f;
+            float y1 = h - line;
+            float halfTop = w * 0.44f;
+            float halfBottom = w * 0.30f;
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(null);
+            paint.setColor(0xFF191512);
+            pot(cx, halfTop, halfBottom, y0, y1, y0);
+            cv.drawPath(path, paint);
             if (part > 0) {
-                rect.set(0, 0, Math.max(h, getWidth() * part), h);
-                paint.setColor(Ui.ACCENT);
-                cv.drawRoundRect(rect, h / 2, h / 2, paint);
+                float level = y1 - (y1 - y0) * 0.9f * part;
+                paint.setShader(new LinearGradient(0, level, 0, y1, GOLD, 0xFFB5531A,
+                        Shader.TileMode.CLAMP));
+                pot(cx, halfTop, halfBottom, y0, y1, level);
+                cv.drawPath(path, paint);
+                paint.setShader(null);
+                // The bright skin on top of the gold.
+                float half = halfBottom + (halfTop - halfBottom) * (y1 - level) / (y1 - y0);
+                paint.setColor(GOLD_HOT);
+                paint.setStrokeWidth(line);
+                cv.drawLine(cx - half + line, level, cx + half - line, level, paint);
             }
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(line);
+            paint.setColor(ready ? GOLD_HOT : 0xFF7C6A52);
+            pot(cx, halfTop, halfBottom, y0, y1, y0);
+            cv.drawPath(path, paint);
+            // The rim.
+            paint.setStrokeWidth(line * 1.6f);
+            paint.setColor(ready ? GOLD_HOT : 0xFF9C876A);
+            cv.drawLine(cx - halfTop - line, y0, cx + halfTop + line, y0, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
     }
 
@@ -913,24 +1078,49 @@ public class BlocksActivity extends Activity {
             cv.save();
             cv.clipRect(left, top, left + width, top + size * ROWS);
             paint.setStyle(Paint.Style.FILL);
+            if (blast) {
+                // The ember bursts: gold light swells out from where it landed.
+                float bx = left + (blastCol + 0.5f) * size;
+                float by = top + (blastRow + 0.5f) * size;
+                float grow = clamp(t / 0.35f);
+                grow = 1 - (1 - grow) * (1 - grow);
+                float reach = size * ((float) Math.sqrt(EMBER_REACH2) + 0.5f) * grow;
+                paint.setColor(alpha(GOLD, 46 * glow));
+                cv.drawCircle(bx, by, reach * 1.25f, paint);
+                paint.setColor(alpha(GOLD, 70 * glow));
+                cv.drawCircle(bx, by, reach, paint);
+                paint.setColor(alpha(GOLD_HOT, 120 * glow * (1 - grow * 0.6f)));
+                cv.drawCircle(bx, by, reach * 0.45f, paint);
+                stroke.setStrokeWidth(size * 0.12f * (1 - grow * 0.6f));
+                stroke.setColor(alpha(GOLD_HOT, 200 * (1 - clamp(t / 0.5f))));
+                cv.drawCircle(bx, by, reach, stroke);
+            }
             for (int r = 0; r < ROWS; r++) {
-                if (!clearRow[r]) continue;
+                boolean row = clearRow[r];
+                if (!row && !blast) continue;
                 float y = top + r * size;
-                // A soft halo around the row, wider and fainter toward its edge.
-                paint.setColor(alpha(GOLD, 30 * glow));
-                rect.set(left, y - size * 0.55f, left + width, y + size * 1.55f);
-                cv.drawRoundRect(rect, size * 0.5f, size * 0.5f, paint);
-                paint.setColor(alpha(GOLD, 44 * glow));
-                rect.set(left, y - size * 0.22f, left + width, y + size * 1.22f);
-                cv.drawRoundRect(rect, size * 0.3f, size * 0.3f, paint);
+                if (row) {
+                    // A soft halo around the row, wider and fainter toward its edge.
+                    paint.setColor(alpha(GOLD, 30 * glow));
+                    rect.set(left, y - size * 0.55f, left + width, y + size * 1.55f);
+                    cv.drawRoundRect(rect, size * 0.5f, size * 0.5f, paint);
+                    paint.setColor(alpha(GOLD, 44 * glow));
+                    rect.set(left, y - size * 0.22f, left + width, y + size * 1.22f);
+                    cv.drawRoundRect(rect, size * 0.3f, size * 0.3f, paint);
+                }
 
                 for (int c = 0; c < COLS; c++) {
-                    if (board[r][c] == 0) continue;
+                    if (board[r][c] == 0 || (!row && !blastMask[r][c])) continue;
                     int kindIndex = board[r][c] - 1;
                     int color = COLORS[kindIndex];
                     float x = left + c * size;
                     // The melt follows the bright band from left to right.
                     float wait = 0.04f + 0.30f * c / (COLS - 1f) + 0.06f * hash(r, c, clearSeed);
+                    if (blast) {
+                        // Around an ember the melt spreads outward from the middle.
+                        wait = 0.03f + 0.10f * (float) Math.sqrt((c - blastCol)
+                                * (c - blastCol) + (r - blastRow) * (r - blastRow));
+                    }
                     float u = clamp((t - wait) / (0.97f - wait));
                     float e = u * u * (3 - 2 * u);
                     float fade = 1 - clamp((u - 0.5f) / 0.5f);
@@ -974,6 +1164,7 @@ public class BlocksActivity extends Activity {
                     }
                 }
 
+                if (!row) continue;
                 // The glow lies over the row, with the bright band running along it.
                 paint.setColor(alpha(GOLD, 60 * glow));
                 cv.drawRect(left, y, left + width, y + size, paint);
@@ -1038,11 +1229,35 @@ public class BlocksActivity extends Activity {
                 if (clearing && clearRow[r]) continue;
                 float y = top + r * size - (settle < 1 ? fallBy[r] * size * lift : 0);
                 for (int c = 0; c < COLS; c++) {
-                    if (board[r][c] != 0) gemAt(cv, board[r][c] - 1, left + c * size, y, size);
+                    if (board[r][c] == 0 || (clearing && blast && blastMask[r][c])) continue;
+                    gemAt(cv, board[r][c] - 1, left + c * size, y, size);
                 }
             }
 
-            if (cells != null && !over && !clearing) {
+            if (cells != null && !over && !clearing && kind == EMBER) {
+                // The ember: a ring shows what it will melt, and it pulses as it falls.
+                moving = true;
+                int gy = ghostY();
+                float pulse = 0.5f + 0.5f * (float) Math.sin(now / 150.0);
+                float ex = left + (px + cells[0][0] + 0.5f) * size;
+                float landY = top + (gy + cells[0][1] + 0.5f) * size;
+                float reach = size * ((float) Math.sqrt(EMBER_REACH2) + 0.5f);
+                cv.save();
+                cv.clipRect(left, top, right, bottom);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(alpha(GOLD, 16 + 10 * pulse));
+                cv.drawCircle(ex, landY, reach, paint);
+                stroke.setStrokeWidth(Math.max(2f, size * 0.05f));
+                stroke.setColor(alpha(GOLD_HOT, 90 + 50 * pulse));
+                cv.drawCircle(ex, landY, reach, stroke);
+                float ey = top + (py + cells[0][1] + 0.5f) * size;
+                paint.setColor(alpha(GOLD, 36 + 30 * pulse));
+                cv.drawCircle(ex, ey, size * (0.85f + 0.12f * pulse), paint);
+                paint.setColor(alpha(GOLD_HOT, 46 + 30 * pulse));
+                cv.drawCircle(ex, ey, size * 0.62f, paint);
+                cv.restore();
+                gemAt(cv, EMBER, ex - size / 2, ey - size / 2, size);
+            } else if (cells != null && !over && !clearing) {
                 int gy = ghostY();
                 for (int[] cell : cells) {
                     int y = gy + cell[1];
@@ -1141,7 +1356,7 @@ public class BlocksActivity extends Activity {
 
     /** Shows the shape that comes next. */
     final class NextView extends View {
-        private final Paint stamp = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint stamp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private final Gems gems = new Gems();
 
@@ -1152,6 +1367,18 @@ public class BlocksActivity extends Activity {
         @Override
         protected void onDraw(Canvas cv) {
             float size = Math.min(getWidth() / 4.6f, getHeight() / 3.2f);
+            if (nextKind == EMBER) {
+                // The ember sits alone in the middle, a little larger, with a glow.
+                float big = size * 1.5f;
+                float ex = getWidth() / 2f;
+                float ey = getHeight() / 2f;
+                stamp.setColor(alpha(GOLD, 60));
+                cv.drawCircle(ex, ey, big * 0.8f, stamp);
+                stamp.setColor(0xFF000000);
+                rect.set(ex - big / 2, ey - big / 2, ex + big / 2, ey + big / 2);
+                cv.drawBitmap(gems.get(EMBER, big), null, rect, stamp);
+                return;
+            }
             int minX = 4, maxX = 0, minY = 4, maxY = 0;
             for (int[] cell : SHAPES[nextKind]) {
                 minX = Math.min(minX, cell[0]);

@@ -667,23 +667,34 @@ final class CasinoPlaces {
     private static void motel(CasinoWorld w) {
         CasinoWorld.Mesh m = w.mesh;
         float h = 4;
-        w.wallX(30, 0, 30, h, 0xFF5A4A3A, 23.4f, 24.6f);
+        w.wallX(30, 0, 30, h, 0xFF5A4A3A, 2.4f, 3.6f, 7.4f, 8.6f, 12.4f, 13.6f, 17.4f, 18.6f,
+                23.4f, 24.6f, 27.9f, 29.1f);
         w.wallZ(0, 30, 42, h, 0xFF4A3A2E);
         w.wallZ(30, 30, 42, h, 0xFF4A3A2E);
         w.wallX(42, 0, 30, h, 0xFF4A3A2E);
         m.floor(0 - T / 2, 30 - T / 2, 30 + T / 2, 42 + T / 2, h, 0xFF15110F, 0, 1);
-        w.solid(0, 30 + T / 2, 21 - T / 2, 42, h);
-        w.solid(27 + T / 2, 30 + T / 2, 30, 42, h);
+        // Rooms 3 to 6 and the office are real now; what is left solid is the back of the block.
+        w.solid(0, 30 + T / 2, 0.5f - T / 2, 42, h);
+        w.solid(0, 38 + T / 2, 21 - T / 2, 42, h);
+        w.solid(20.5f + T / 2, 30 + T / 2, 21 - T / 2, 42, h);
+        w.solid(27 + T / 2, 35 + T / 2, 30, 42, h);
         w.solid(21, 38 + T / 2, 27, 42, h);
         float fz = 30 - T / 2 - 0.01f;
         // Room doors along the walkway, each with a little lamp.
         for (float x : new float[]{3, 8, 13, 18}) {
-            m.panel(x, fz, NORTH, 1.1f, 0, 2.3f, 0xFF6A4A2A, 0, null);
-            m.panel(x + 0.4f, fz - 0.005f, NORTH, 0.08f, 1.1f, 1.18f, CasinoWorld.BRASS, 0.2f,
-                    null);
             m.panel(x + 0.9f, fz - 0.01f, NORTH, 0.25f, 2.4f, 2.6f, 0xFFFFD08A, 1, null);
         }
         m.panel(24.9f, fz - 0.01f, NORTH, 0.25f, 2.4f, 2.6f, 0xFFFFD08A, 1, null);
+        m.panel(29.4f, fz - 0.01f, NORTH, 0.25f, 2.4f, 2.6f, 0xFF8AE0A0, 1, null);
+        // Rooms 3 to 6: locked, restocked with guests' things every day.
+        w.wallZ(0.5f, 30, 38, 3.6f, 0xFF6A5A48);
+        w.wallX(38, 0.5f, 20.5f, 3.6f, 0xFF6A5A48);
+        int[] pins = {3, 3, 4, 5};
+        for (int i = 0; i < 4; i++) {
+            motelRoom(w, 3 + i, 0.5f + i * 5, pins[i],
+                    CasinoLoot.occupied(CasinoWorld.today, 3 + i));
+        }
+        motelOffice(w);
         for (float x = 3; x < 30; x += 5) {
             w.lamps.add(new float[]{x + 0.9f, 29, 2.5f, 0.3f, 1, 0.8f, 0.5f});
         }
@@ -726,6 +737,91 @@ final class CasinoPlaces {
         w.lamps.add(new float[]{24, 34, 3, 0.32f, 1, 0.8f, 0.5f});
         m.ceiling(23.7f, 33.7f, 24.3f, 34.3f, 3.18f, 0xFFFFE0A8, 0.9f);
         filler(w, 30, 34, 6, 0xFF2A2C34);
+    }
+
+    /** One guest room, 5 wide, door in the middle of its front wall. */
+    private static void motelRoom(CasinoWorld w, int n, float x0, int pins, boolean guest) {
+        CasinoWorld.Mesh m = w.mesh;
+        float x1 = x0 + 5, cx = x0 + 2.5f;
+        String day = "@" + CasinoWorld.today;
+        CasinoWorld.Door d = new CasinoWorld.Door("room" + n + day, "Room " + n, cx, 30, true,
+                1.2f, pins, 0xFF6A4A2A);
+        d.master = "motelkey";
+        w.doors.add(d);
+        w.regions.add(new float[]{x0, 30, x1, 38, 3.2f});
+        w.zones.add(new float[]{x0, 30, x1, 38, 2});
+        w.wallZ(x1, 30, 38, 3.6f, 0xFF6A5A48);
+        int carpet = n % 2 == 0 ? 0xFF3A4A44 : 0xFF4A3A30;
+        m.floor(x0, 30, x1, 38, 0, carpet, 0, 1);
+        m.ceiling(x0, 30, x1, 38, 3.2f, 0xFF2A2420, 0);
+        // Bed against the back wall with an aisle on its east side for the nightstand.
+        int spread = n % 2 == 0 ? 0xFF2E4A6A : 0xFF8A3A3A;
+        m.boxAA(x0 + 2.2f, 0, 34.9f, x0 + 4.0f, 0.5f, 37.85f, 0xFF7A6A5A, 0);
+        m.boxAA(x0 + 2.25f, 0.5f, 34.95f, x0 + 3.95f, 0.57f, 37.8f, spread, 0);
+        m.boxAA(x0 + 2.35f, 0.57f, 37.2f, x0 + 3.85f, 0.7f, 37.75f, 0xFFE8E4DC, 0);
+        m.boxAA(x0 + 2.2f, 0, 37.85f, x0 + 4.0f, 1.2f, 37.9f, WOOD, 0);
+        w.solid(x0 + 2.2f, 34.9f, x0 + 4.0f, 37.85f, 0.8f);
+        // Nightstand with a lamp, in the corner past the bed.
+        m.boxAA(x0 + 4.25f, 0, 37.3f, x0 + 4.85f, 0.6f, 37.85f, WOOD, 0);
+        m.boxAA(x0 + 4.48f, 0.6f, 37.5f, x0 + 4.62f, 0.95f, 37.64f, 0xFFFFD9A0, 0.9f);
+        w.solid(x0 + 4.25f, 37.3f, x0 + 4.85f, 37.85f, 0.7f);
+        // Dresser on the west wall with the television on it and the safe underneath.
+        m.boxAA(x0 + 0.15f, 0, 33.4f, x0 + 0.8f, 0.9f, 35.4f, WOOD, 0);
+        m.boxAA(x0 + 0.3f, 0.9f, 34.3f, x0 + 0.42f, 1.55f, 35.3f, 0xFF0A0A0C, 0);
+        m.panel(x0 + 0.43f, 34.8f, EAST, 0.9f, 0.96f, 1.5f, guest ? 0xFF9AC8FF : 0xFF0E1014,
+                guest ? 1 : 0, null);
+        m.boxAA(x0 + 0.8f, 0.1f, 34.85f, x0 + 0.82f, 0.55f, 35.35f, 0xFF3A3C42, 0);
+        w.solid(x0 + 0.15f, 33.4f, x0 + 0.8f, 35.4f, 1.0f);
+        // Luggage rack by the door.
+        m.boxAA(x0 + 3.9f, 0, 30.45f, x0 + 4.8f, 0.45f, 31.15f, 0xFF2A2420, 0);
+        m.boxAA(x0 + 3.95f, 0.45f, 30.5f, x0 + 4.75f, 0.75f, 31.1f, 0xFF3A2A4A, 0);
+        w.solid(x0 + 3.9f, 30.45f, x0 + 4.8f, 31.15f, 0.8f);
+
+        daily(w, "m" + n + "stand" + day, "the nightstand", x0 + 4.5f, 37.1f, 0, 0);
+        daily(w, "m" + n + "case" + day, "the suitcase", x0 + 4.35f, 31.3f, 2, 1);
+        daily(w, "m" + n + "safe" + day, "the room safe", x0 + 1.0f, 35.1f, Math.min(5, pins + 1),
+                2);
+        hide(w, "Under the bed in room " + n, x0 + 1.9f, 35.6f, 1);
+        if (guest) {
+            // Sitting on the edge of the bed, watching television, back to the door.
+            w.extraSeats.add(new float[]{x0 + 2.4f, 36.0f, WEST, 0.57f});
+            w.lamps.add(new float[]{x0 + 1.2f, 34.8f, 1.4f, 0.3f, 0.6f, 0.75f, 1});
+        } else {
+            w.lamps.add(new float[]{cx, 34, 3, 0.26f, 1, 0.8f, 0.5f});
+            m.ceiling(cx - 0.3f, 33.7f, cx + 0.3f, 34.3f, 3.18f, 0xFFFFE0A8, 0.9f);
+        }
+    }
+
+    /** The front office: a key board with the master key, and the till. */
+    private static void motelOffice(CasinoWorld w) {
+        CasinoWorld.Mesh m = w.mesh;
+        String day = "@" + CasinoWorld.today;
+        w.doors.add(new CasinoWorld.Door("moffice" + day, "Motel office", 28.5f, 30, true, 1.2f,
+                3, 0xFF3A4A3A));
+        w.regions.add(new float[]{27, 30, 30, 35, 3.2f});
+        w.zones.add(new float[]{27, 30, 30, 35, 2});
+        w.wallX(35, 27, 30, 3.6f, 0xFF6A5A48);
+        m.floor(27, 30, 30, 35, 0, 0xFF3A3A34, 0, 1);
+        m.ceiling(27, 30, 30, 35, 3.2f, 0xFF2A2420, 0);
+        m.boxAA(27.2f, 0, 33.1f, 28.9f, 0.95f, 33.8f, WOOD, 0);
+        w.solid(27.2f, 33.1f, 28.9f, 33.8f, 1.0f);
+        // The key board on the back wall.
+        m.boxAA(28.0f, 1.2f, 34.8f, 29.0f, 1.9f, 34.86f, 0xFF2A1A10, 0);
+        for (int i = 0; i < 5; i++) {
+            m.boxAA(28.1f + i * 0.2f, 1.45f, 34.76f, 28.14f + i * 0.2f, 1.65f, 34.8f,
+                    CasinoWorld.BRASS, 0.3f);
+        }
+        key(w, "motelkey", "the Starlite master key", 28.5f, 34.4f, 1.5f);
+        daily(w, "mtill" + day, "the till", 28.0f, 32.9f, 2, 0);
+        w.lamps.add(new float[]{28.5f, 32, 3, 0.26f, 0.8f, 1, 0.8f});
+        m.ceiling(28.2f, 31.7f, 28.8f, 32.3f, 3.18f, 0xFFD8FFE0, 0.9f);
+    }
+
+    private static void daily(CasinoWorld w, String id, String label, float x, float z,
+                              int pins, int tier) {
+        CasinoWorld.Spot s = loot(w, id, label, x, z, pins, 0);
+        s.daily = true;
+        s.tier = tier;
     }
 
     private static void bar(CasinoWorld w) {

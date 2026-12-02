@@ -365,6 +365,10 @@ final class CasinoWorld {
     static final float OUT_X = 0, OUT_Z = 16.5f;
     /** Wall thickness. */
     static final float T = 0.24f;
+    /** The day number, set by the screen before the world is built: daily loot hangs on it. */
+    static int today;
+    /** Creeping: slow and quiet, and people have to be closer to notice you. */
+    boolean sneaking;
     static final float PI = (float) Math.PI;
     static final float NORTH = 0, EAST = PI / 2, SOUTH = PI, WEST = -PI / 2;
 
@@ -385,6 +389,10 @@ final class CasinoWorld {
         float x, z, y = 0.9f, yaw;
         boolean vip;
         Door door;
+        /** Refills every day and holds things for your bag (CasinoLoot), not just coupons. */
+        boolean daily;
+        /** For daily ones: 0 a drawer, 1 a suitcase, 2 a safe. */
+        int tier;
 
         Spot(String label, String key, int extra, String unlock, float x, float z, float yaw) {
             this.type = GAME;
@@ -410,6 +418,8 @@ final class CasinoWorld {
     static final class Door {
         final String id, label;
         String key;
+        /** A key that opens it without picking, if you have found it. */
+        String master;
         int pins;
         final float x, z, w;
         final boolean alongX;
@@ -1636,6 +1646,11 @@ final class CasinoWorld {
         float speed = dragging != null ? DRAG_SPEED : (aiming ? 1.9f : SPEED);
         // Stick pushed all the way: run.
         running = mag > 0.9f && dragging == null && !aiming && me.act == CasinoFight.NONE;
+        if (sneaking && (traffic.driving != null || dragging != null)) sneaking = false;
+        if (sneaking) {
+            running = false;
+            speed *= 0.5f;
+        }
         if (running) speed *= 1.65f;
         boolean autoMoving = false;
         if (autoSpot != null) {
@@ -1649,6 +1664,7 @@ final class CasinoWorld {
         }
         if (autoMoving) {
             running = true;
+            sneaking = false;
         } else if (mag > 0.08f) {
             float fx = (float) Math.sin(camYaw), fz = (float) -Math.cos(camYaw);
             float rx = (float) Math.cos(camYaw), rz = (float) Math.sin(camYaw);
@@ -2274,9 +2290,20 @@ final class CasinoWorld {
         boolean trespass = trespassing();
         float rate = 0;
         Person who = null;
+        // Footsteps: running carries, walking a little, creeping not at all.
+        float noise = me.walk < 0.1f || sneaking ? 0 : (running ? 4.5f : 2.0f);
+        if (softShoes()) noise *= 0.6f;
         for (Person w : people) {
             if (!awake(w) || w == dragging) continue;
-            if (!canSee(w, me.x, me.z, 9)) continue;
+            if (!canSee(w, me.x, me.z, sneaking ? 5.5f : 9)) {
+                // Heard but not seen, somewhere you shouldn't be.
+                if (trespass && noise > 0 && dist(w, me) < noise
+                        && clear(w.x, w.z, me.x, me.z) && 0.3f > rate) {
+                    rate = 0.3f;
+                    who = w;
+                }
+                continue;
+            }
             float r = 0;
             if (trespass) r += w.kind == GUARD ? 0.4f : 0.18f;
             if (dragging != null) r += 1.6f;
@@ -2305,6 +2332,7 @@ final class CasinoWorld {
             }
         }
         if (softShoes()) rate *= 0.7f;
+        if (sneaking) rate *= 0.6f;
         watched = rate > 0;
         watcher = who;
         // Bodies lying in plain sight.
@@ -3518,6 +3546,8 @@ final class CasinoWorld {
         for (Spot s : spots) {
             if (!available(s)) continue;
             float dd = dist2(s.x, s.z, player.x, player.z);
+            // Nothing in the next room through the wall.
+            if (s.daily && !clear(player.x, player.z, s.x, s.z)) continue;
             // Games can be sat down at from a couple of steps away; the rest need to be close.
             float reach = s.type == GAME ? GAME_REACH : 1.5f;
             if (dd < reach * reach && dd < bestS) {
@@ -3554,6 +3584,9 @@ final class CasinoWorld {
     }
 
     String doorLabel(Door d) {
+        if (d.master != null && flags.contains("key:" + d.master)) {
+            return "Unlock " + d.label + " (master key)";
+        }
         if (d.key != null) {
             return flags.contains("key:" + d.key) ? "Swipe key card" : d.label + ": key card";
         }

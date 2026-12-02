@@ -349,12 +349,20 @@ public class CasinoActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        CasinoWorld.today = Progress.today();
         world = new CasinoWorld(System.nanoTime());
         String saved = Prefs.getString(this, FLAGS);
         if (saved != null) {
+            String day = "@" + CasinoWorld.today;
             for (String f : saved.split(",")) {
+                // Yesterday's motel rooms are locked and restocked again.
+                if (f.indexOf('@') >= 0 && !f.endsWith(day)) continue;
                 if (!f.isEmpty()) world.flags.add(f);
             }
+        }
+        if (Prefs.getInt(this, "picksGift53", 0) == 0) {
+            Prefs.putInt(this, "picksGift53", 1);
+            Prefs.putInt(this, PICKS, Math.max(0, Prefs.getInt(this, PICKS, 5)) + 15);
         }
         world.applyFlags();
         world.hasPistol = world.flags.contains("item:pistol");
@@ -487,6 +495,15 @@ public class CasinoActivity extends Activity {
     }
 
     private void useDoor(final CasinoWorld.Door d) {
+        if (d.master != null && world.flags.contains("key:" + d.master)) {
+            synchronized (world) {
+                world.unlockDoor(d);
+            }
+            Sfx.play(this, Sfx.CLICK);
+            saveFlags();
+            overlay.show(d.label + ": opened with the master key.");
+            return;
+        }
         if (d.key != null) {
             if (world.flags.contains("key:" + d.key)) {
                 synchronized (world) {
@@ -518,6 +535,7 @@ public class CasinoActivity extends Activity {
                 play(s);
                 break;
             case CasinoWorld.LOOT:
+                if (s.daily && !roomFor(s)) break;
                 if (s.pins > 0) {
                     startPick(s.label, s.pins, new Runnable() {
                         @Override
@@ -570,11 +588,105 @@ public class CasinoActivity extends Activity {
         }
     }
 
+    // ---- stolen things
+
+    static final String BAG = "casinoBag";
+
+    private java.util.LinkedHashMap<String, Integer> stolen() {
+        return CasinoLoot.parse(Prefs.getString(this, BAG));
+    }
+
+    private int bagSlots() {
+        return owns("duffel") ? CasinoLoot.BIG_SLOTS : CasinoLoot.SLOTS;
+    }
+
+    /** Whether what is in there would fit; says so if not. */
+    private boolean roomFor(CasinoWorld.Spot s) {
+        int n = CasinoLoot.roll(s.id, s.tier).items.size();
+        int have = CasinoLoot.count(stolen());
+        if (n == 0 || have + n <= bagSlots()) return true;
+        overlay.show(String.format(Locale.US, "No room: you're carrying %d of %d things. "
+                + "Sell some at Lucky Pawn first.", have, bagSlots()));
+        return false;
+    }
+
+    private void takeDaily(CasinoWorld.Spot s) {
+        CasinoLoot.Haul h = CasinoLoot.roll(s.id, s.tier);
+        StringBuilder got = new StringBuilder();
+        if (h.coupons > 0) {
+            Wallet.addCoupons(this, h.coupons);
+            got.append(String.format(Locale.US, "%,d coupons", h.coupons));
+        }
+        if (!h.items.isEmpty()) {
+            java.util.LinkedHashMap<String, Integer> bag = stolen();
+            for (CasinoLoot.Item it : h.items) {
+                Integer n = bag.get(it.id);
+                bag.put(it.id, n == null ? 1 : n + 1);
+                if (got.length() > 0) got.append(", ");
+                got.append(it.name);
+            }
+            Prefs.putString(this, BAG, CasinoLoot.format(bag));
+        }
+        if (h.picks > 0) {
+            Prefs.putInt(this, PICKS, picks() + h.picks);
+            if (got.length() > 0) got.append(", ");
+            got.append(h.picks).append(" lockpicks");
+        }
+        Sfx.play(this, Sfx.WIN);
+        overlay.show("From " + s.label + ": " + got + ".");
+    }
+
+    /** Lucky Pawn buys what you bring in, no questions. */
+    private void fence() {
+        final java.util.LinkedHashMap<String, Integer> bag = stolen();
+        if (bag.isEmpty()) {
+            overlay.show("You've got nothing to sell. Motel rooms are a start.");
+            return;
+        }
+        final List<String> items = new ArrayList<>();
+        final List<String> ids = new ArrayList<>();
+        items.add(String.format(Locale.US, "Sell everything  \u2022  %,d coupons",
+                CasinoLoot.value(bag)));
+        ids.add(null);
+        for (java.util.Map.Entry<String, Integer> e : bag.entrySet()) {
+            CasinoLoot.Item it = CasinoLoot.find(e.getKey());
+            items.add(String.format(Locale.US, "%s%s  \u2022  %,d each", it.name,
+                    e.getValue() > 1 ? " \u00d7" + e.getValue() : "", it.value));
+            ids.add(it.id);
+        }
+        new AlertDialog.Builder(this).setTitle("Sell to Lucky Pawn")
+                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        String id = ids.get(which);
+                        int paid;
+                        if (id == null) {
+                            paid = CasinoLoot.value(bag);
+                            bag.clear();
+                        } else {
+                            paid = CasinoLoot.find(id).value;
+                            int n = bag.get(id) - 1;
+                            if (n <= 0) bag.remove(id);
+                            else bag.put(id, n);
+                        }
+                        Prefs.putString(CasinoActivity.this, BAG, CasinoLoot.format(bag));
+                        Wallet.addCoupons(CasinoActivity.this, paid);
+                        Sfx.play(CasinoActivity.this, Sfx.CHIPS);
+                        overlay.show(String.format(Locale.US, "Sold for %,d coupons.", paid));
+                        if (!bag.isEmpty()) fence();
+                    }
+                }).setNegativeButton("Done", null).show();
+    }
+
     private void takeLoot(CasinoWorld.Spot s) {
         synchronized (world) {
             world.flags.add("loot:" + s.id);
         }
         saveFlags();
+        if (s.daily) {
+            takeDaily(s);
+            return;
+        }
         if (s.reward > 0) {
             Wallet.addCoupons(this, s.reward);
             Sfx.play(this, Sfx.WIN);
@@ -735,6 +847,25 @@ public class CasinoActivity extends Activity {
                 if (!pay(25)) return;
                 Prefs.putInt(CasinoActivity.this, PICKS, picks() + 5);
                 overlay.show("Five lockpicks. Don't tell me what for.");
+            }
+        });
+        items.add("25 lockpicks — 100");
+        acts.add(new Runnable() {
+            @Override
+            public void run() {
+                if (!pay(100)) return;
+                Prefs.putInt(CasinoActivity.this, PICKS, picks() + 25);
+                overlay.show("Twenty-five. Busy night ahead, huh.");
+            }
+        });
+        final int goods = CasinoLoot.count(stolen());
+        items.add(goods == 0 ? "Sell stolen goods  (you have none)"
+                : String.format(Locale.US, "Sell stolen goods  (%d things, %,d coupons)", goods,
+                CasinoLoot.value(stolen())));
+        acts.add(new Runnable() {
+            @Override
+            public void run() {
+                fence();
             }
         });
         if (false) {
@@ -950,63 +1081,166 @@ public class CasinoActivity extends Activity {
     }
 
     /** Everything you're carrying and own. */
-    private void bag() {
-        final List<String> items = new ArrayList<>();
-        final List<Runnable> acts = new ArrayList<>();
-        items.add(String.format(Locale.US, "Coupons: %,d", Wallet.coupons(this)));
-        acts.add(null);
-        items.add("Lockpicks: " + picks() + (owns("propicks") ? "  (pro set: never snap)" : ""));
-        acts.add(null);
-        for (final CasinoWeapons.Gun g : CasinoWeapons.ALL) {
-            if (!owns(g.id)) continue;
-            items.add((g == world.weapon ? "✓ " : "") + g.name
-                    + (g == CasinoWeapons.PISTOL && world.silencer ? " + silencer" : "")
-                    + (g == world.weapon ? "  (in hand)" : "  (tap to hold)"));
-            acts.add(new Runnable() {
+    /** One line of the inventory: a name, a detail on the right, and what tapping does. */
+    private void invRow(android.widget.LinearLayout box, final AlertDialog[] dlg, String name,
+                        String detail, int color, final Runnable act) {
+        float d = getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        row.setPadding((int) (14 * d), (int) (11 * d), (int) (14 * d), (int) (11 * d));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xFF1E1E26);
+        bg.setCornerRadius(10 * d);
+        row.setBackground(bg);
+        android.widget.TextView a = new android.widget.TextView(this);
+        a.setText(name);
+        a.setTextColor(color);
+        a.setTextSize(15);
+        row.addView(a, new android.widget.LinearLayout.LayoutParams(0,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        android.widget.TextView b = new android.widget.TextView(this);
+        b.setText(detail);
+        b.setTextColor(act != null ? 0xFFE6B869 : 0xFF9A9AA6);
+        b.setTextSize(13);
+        row.addView(b);
+        if (act != null) {
+            row.setOnClickListener(new View.OnClickListener() {
                 @Override
-                public void run() {
-                    equip(g);
+                public void onClick(View v) {
+                    if (dlg[0] != null) dlg[0].dismiss();
+                    act.run();
                 }
             });
         }
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (6 * d);
+        box.addView(row, lp);
+    }
+
+    private void invHead(android.widget.LinearLayout box, String text) {
+        float d = getResources().getDisplayMetrics().density;
+        android.widget.TextView t = new android.widget.TextView(this);
+        t.setText(text.toUpperCase(Locale.US));
+        t.setTextColor(0xFFE6B869);
+        t.setTextSize(12);
+        t.setLetterSpacing(0.08f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding((int) (4 * d), (int) (16 * d), 0, (int) (2 * d));
+        box.addView(t);
+    }
+
+    /** The inventory: money, tools, weapons, what you're wearing, and what you've stolen. */
+    private void bag() {
+        float d = getResources().getDisplayMetrics().density;
+        final AlertDialog[] dlg = new AlertDialog[1];
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding((int) (16 * d), (int) (4 * d), (int) (16 * d), (int) (16 * d));
+        box.setBackgroundColor(0xFF121218);
+        int white = 0xFFF0F0F4;
+
+        invHead(box, "Money");
+        invRow(box, dlg, "Fun Coupons", String.format(Locale.US, "%,d", Wallet.coupons(this)),
+                white, null);
+
+        invHead(box, "Tools");
+        invRow(box, dlg, "Lockpicks", picks() + (owns("propicks") ? "  •  pro set, never snap"
+                : ""), white, null);
+        if (owns("duffel")) invRow(box, dlg, "Big duffel bag", "carries 30", white, null);
         if (world.flags.contains("key:hlkey")) {
-            items.add("High Limit key card");
-            acts.add(null);
+            invRow(box, dlg, "High Limit key card", "opens the High Limit room", white, null);
         }
-        items.add("Wearing: " + CasinoWorld.OUTFIT_NAMES[world.player.outfit]);
-        acts.add(world.player.outfit == CasinoWorld.CIVILIAN ? null : new Runnable() {
-            @Override
-            public void run() {
-                synchronized (world) {
-                    world.ownClothes();
-                }
-                overlay.show("Back in your own clothes.");
-            }
-        });
-        items.add(String.format(Locale.US, "Lucky chips: %d of %d", chipsFound(),
-                CasinoPlaces.CHIPS.length));
-        acts.add(new Runnable() {
-            @Override
-            public void run() {
-                chipList();
-            }
-        });
-        items.add("Wardrobe and bling…");
-        acts.add(new Runnable() {
+        if (world.flags.contains("key:motelkey")) {
+            invRow(box, dlg, "Starlite master key", "opens rooms 3 to 6", white, null);
+        }
+        invRow(box, dlg, world.sneaking ? "Sneaking" : "Walking normally",
+                world.sneaking ? "tap to stand up" : "tap to sneak", white, new Runnable() {
+                    @Override
+                    public void run() {
+                        toggleSneak();
+                    }
+                });
+
+        boolean anyGun = false;
+        for (final CasinoWeapons.Gun g : CasinoWeapons.ALL) {
+            if (!owns(g.id)) continue;
+            if (!anyGun) invHead(box, "Weapons");
+            anyGun = true;
+            invRow(box, dlg, g.name + (g == CasinoWeapons.PISTOL && world.silencer
+                            ? " + silencer" : ""), g == world.weapon ? "in hand" : "tap to hold",
+                    g == world.weapon ? 0xFF6CFF8A : white, new Runnable() {
+                        @Override
+                        public void run() {
+                            equip(g);
+                        }
+                    });
+        }
+
+        invHead(box, "Wearing");
+        invRow(box, dlg, CasinoWorld.OUTFIT_NAMES[world.player.outfit],
+                world.player.outfit == CasinoWorld.CIVILIAN ? "your own clothes"
+                        : "tap to change back",
+                white, world.player.outfit == CasinoWorld.CIVILIAN ? null : new Runnable() {
+                    @Override
+                    public void run() {
+                        synchronized (world) {
+                            world.ownClothes();
+                        }
+                        overlay.show("Back in your own clothes.");
+                    }
+                });
+        invRow(box, dlg, "Wardrobe and bling", "open", white, new Runnable() {
             @Override
             public void run() {
                 wardrobe();
             }
         });
-        new AlertDialog.Builder(this).setTitle("Bag")
-                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        Runnable r = acts.get(which);
-                        if (r != null) r.run();
-                        else bag();
-                    }
-                }).setNegativeButton("Close", null).show();
+
+        java.util.LinkedHashMap<String, Integer> bag = stolen();
+        invHead(box, String.format(Locale.US, "Stolen goods  •  %d of %d",
+                CasinoLoot.count(bag), bagSlots()));
+        if (bag.isEmpty()) {
+            invRow(box, dlg, "Nothing yet", "try the Starlite Motel", 0xFF9A9AA6, null);
+        }
+        for (java.util.Map.Entry<String, Integer> e : bag.entrySet()) {
+            CasinoLoot.Item it = CasinoLoot.find(e.getKey());
+            invRow(box, dlg, it.name + (e.getValue() > 1 ? "  ×" + e.getValue() : ""),
+                    String.format(Locale.US, "%,d", it.value * e.getValue()), white, null);
+        }
+        if (!bag.isEmpty()) {
+            invRow(box, dlg, "Worth at Lucky Pawn", String.format(Locale.US, "%,d coupons",
+                    CasinoLoot.value(bag)), 0xFFE6B869, null);
+        }
+
+        invHead(box, "Collection");
+        invRow(box, dlg, "Lucky chips", String.format(Locale.US, "%d of %d", chipsFound(),
+                CasinoPlaces.CHIPS.length), white, new Runnable() {
+            @Override
+            public void run() {
+                chipList();
+            }
+        });
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
+        dlg[0] = new AlertDialog.Builder(this).setTitle("Inventory").setView(scroll)
+                .setNegativeButton("Close", null).show();
+    }
+
+    private void toggleSneak() {
+        boolean on;
+        synchronized (world) {
+            if (world.traffic.driving != null) {
+                overlay.show("Not from inside a car.");
+                return;
+            }
+            world.sneaking = !world.sneaking;
+            on = world.sneaking;
+        }
+        overlay.show(on ? "Sneaking: slow and quiet. People have to be closer to notice you."
+                : "Standing up.");
     }
 
     private void wardrobe() {
@@ -2350,7 +2584,8 @@ public class CasinoActivity extends Activity {
         private final RectF kickBtn = new RectF(), blockBtn = new RectF(), dodgeBtn = new RectF();
         private final RectF punchBtn = new RectF(), shootBtn = new RectF(),
                 backBtn = new RectF(), phoneBtn = new RectF(), jobsBtn = new RectF(),
-                bagBtn = new RectF(), miniBtn = new RectF(), gamesBtn = new RectF();
+                bagBtn = new RectF(), miniBtn = new RectF(), gamesBtn = new RectF(),
+                sneakBtn = new RectF();
         private final List<RectF> actionBtns = new ArrayList<>();
         private int coupons = -1, shownGain;
         private long couponsAt, gainUntil;
@@ -2447,6 +2682,8 @@ public class CasinoActivity extends Activity {
             topButton(c, jobsBtn, "Jobs", target != null ? 0xFFFF6A6A : 0xFFE6B869);
             gamesBtn.set(w - 308 * d, 12 * d, w - 236 * d, 52 * d);
             topButton(c, gamesBtn, "Games", walking != null ? 0xFF6CFF8A : 0xFFE6B869);
+            sneakBtn.set(w - 388 * d, 12 * d, w - 316 * d, 52 * d);
+            topButton(c, sneakBtn, "Sneak", world.sneaking ? 0xFF6CFF8A : 0xFFE6B869);
             if (walking != null) {
                 paint.setTextAlign(Paint.Align.CENTER);
                 paint.setTextSize(13 * d);
@@ -3085,13 +3322,14 @@ public class CasinoActivity extends Activity {
                     }
                     if (phoneBtn.contains(x, y) || bagBtn.contains(x, y)
                             || jobsBtn.contains(x, y) || miniBtn.contains(x, y)
-                            || gamesBtn.contains(x, y)) {
+                            || gamesBtn.contains(x, y) || sneakBtn.contains(x, y)) {
                         stickX = stickY = 0;
                         stickId = -1;
                         if (phoneBtn.contains(x, y)) phone();
                         else if (bagBtn.contains(x, y)) bag();
                         else if (jobsBtn.contains(x, y)) jobs();
                         else if (gamesBtn.contains(x, y)) games();
+                        else if (sneakBtn.contains(x, y)) toggleSneak();
                         else openMap();
                         return true;
                     }

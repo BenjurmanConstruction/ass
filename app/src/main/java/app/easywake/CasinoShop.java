@@ -67,6 +67,8 @@ final class CasinoShop {
             // Lucky Pawn: gear that does something.
             new Item("propicks", "Pro lockpick set (picks never snap)", PAWN, GEAR, 1500,
                     0, 0),
+            new Item("duffel", "Big duffel bag (carry 30 stolen things, not 12)", PAWN, GEAR,
+                    800, 0, 0),
             new Item("sneakers_soft", "Soft-sole shoes (people notice you slower)", PAWN,
                     SHOES, 2000, 0xFF2A2420, 2),
     };

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v52**.
+- Latest release: **v53**.
 
 ## Standing rules
 
@@ -481,6 +481,33 @@ player name and uninstall.
 - The recipes screen is now grouped: Steamed vegetables (with a short rules note), Sauces,
   Dinners (the first 14), More meals. Same skill-tree node (`l_recipes`), nothing newly locked.
 - To add recipes: add a row to `MoreRecipes.ALL`. The owner wants more of these.
+
+### v53: motel rooms to rob, sneaking, inventory, selling stolen goods (owner request)
+
+- **Starlite Motel rooms 3 to 6 are real rooms** (`CasinoPlaces.motelRoom`), each with a locked
+  door (3, 3, 4, 5 pins), a nightstand, a suitcase (2 pins) and a room safe. Plus the **motel
+  office** (3 pins): the till, and the **master key** (`key:motelkey`, kept for good) that opens
+  rooms 3 to 6 without picking (`Door.master`).
+- **Daily**: the room and office doors and their containers carry the day in their id
+  (`room3@<day>`), so they relock and refill every day. `CasinoWorld.today` must be set before
+  the world is built; the screen drops saved flags with an old `@day`.
+- **Guests**: about half the rooms have someone in each day (`CasinoLoot.occupied`), sitting on
+  the bed watching television with their back to the door. They can't see the door, suitcase or
+  nightstand, but they do see the safe. Being seen in a room is trespassing (zone 2).
+- **Sneak** button (and a row in the inventory): half speed, people must be within 5.5 m instead
+  of 9 m to see you, suspicion builds 40% slower. New **hearing**: where you're trespassing,
+  running is heard within 4.5 m and walking within 2 m even from behind (not through walls or
+  shut doors); sneaking is silent. Soft-sole shoes cut the distance by 40%.
+- **Stolen goods** (`CasinoLoot`, pure Java): 15 items in three tiers. Containers give coupons,
+  items and sometimes lockpicks, fixed per container per day. Carried in Prefs `casinoBag`
+  ("watch:2,laptop:1"), 12 slots, 30 with the Big duffel bag (Lucky Pawn, 800).
+- **Inventory** replaces the old Bag list: money, tools, weapons, wearing, stolen goods with
+  values, collection. Lucky Pawn has "Sell stolen goods" and a 25-lockpick pack (100).
+- Everyone gets 15 lockpicks once (`picksGift53`).
+- `tools/motel-check/TMotel.java` checks the rooms, guest sight lines, sneaking, hearing, loot
+  values and the bag. An average room is worth about 2,850 coupons.
+- Not yet tried on a phone: the Sneak button position, the inventory dialog's look, how hard the
+  occupied rooms feel. There is no crouching pose yet: sneaking only changes speed and detection.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

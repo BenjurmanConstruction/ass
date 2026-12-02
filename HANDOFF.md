@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v47**.
+- Latest release: **v48**.
 
 ## Standing rules
 
@@ -430,6 +430,15 @@ player name and uninstall.
 - **`Levels`** (no Android): swing highs and lows (three bars each side) over the last 400 bars, grouped when within 0.6 ATR (or 0.15% of price), kept when touched twice or more, strongest four. "Levels" chip picks the sources (`fcLv` bitmask): this chart, 15m, 1h, Daily, Weekly, each in its own color; borrowed timeframes are fetched with `fetchBars` and cached ten minutes. Lines only draw when inside the visible price range; S or R is decided against the last price; bigger timeframes get label priority.
 - **Checks:** `tools/rating-check/TRating` (needs a MarketData stub with `Series`, `intraday()` and `BAR_LABELS`). The chart preview tool can draw the strip and lines by setting the new State fields.
 - **Not checked on a phone:** the live fetches (2m bars in particular) and the dialogs. Owner was told a watchlist scanner ranked by rating, and rating alerts, could come next.
+
+### v48: Chart school (technical analysis quiz)
+- **Where:** Market → Tools → "Chart school". New FEATURE node `m_school` (Market branch, 15 KP, level 1) opening `TaQuizActivity`.
+- **`TaQuiz`** (no Android) makes the questions. Topics: everything, support and resistance, candlestick patterns, trends and breakouts, concepts only.
+  - A written bank of 47 multiple-choice questions (`BANK_LEVELS`, `BANK_TRENDS`, `BANK_CANDLES`: question, right answer, three wrong, why), dealt from a shuffled `Deck` with no repeats until it is used up.
+  - Picture questions are generated fresh each time: `whichLine` (four lettered lines over a range; pick the support or resistance), `edgeEvent` (breakout, breakdown, rejection or bounce at a range edge), `roleReversal` (a broken level retested), `trend` (up, down, range, or rolled over), `pattern` (18 candlestick patterns, either "name it" or "what does it hint at") and `doji`. Bearish patterns are the bullish chart flipped over, so each pair is built once.
+  - `TaQuiz.draw(Pen, Q, w, h, d)` draws the chart through `FullChart.Pen`: candles, dashed lines with letters, and a shaded box over the candles to look at.
+- **Screen:** topic row, running score, picture, question, four answers; after answering it marks right and wrong, explains why, and shows Next. Stats `taTotal`, `taRight`, `taStreak`. Pays 1 KP per 5 right answers, up to 10 a day (`taBank`, `taKp`, `taKpDay`).
+- **Checks:** `tools/quiz-check/TQuiz` confirms 20,000 questions are well formed, every drawn pattern has the shape its name promises, and the keyed answer on each picture type is right. Pass a file name to get a sheet of sample pictures.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

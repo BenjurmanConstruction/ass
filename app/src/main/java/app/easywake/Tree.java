@@ -172,6 +172,10 @@ final class Tree {
             new Node("m_alerts", 1, FEATURE, "Price alerts",
                     "A notification when a ticker reaches the price you set.", 40, 3, null,
                     null),
+            new Node("m_school", 1, FEATURE, "Chart school",
+                    "Test yourself on support and resistance, trends, breakouts and "
+                            + "candlestick patterns, with charts to read. Earns Knowledge "
+                            + "Points.", 15, 1, null, null),
             new Node("m_rating", 1, PERK, "Setup rating and levels",
                     "On the full-screen chart: a bullish-to-bearish score for 1m, 2m, 5m, "
                             + "15m, 1h and daily, with the reasons, plus support and "
@@ -321,6 +325,7 @@ final class Tree {
         if ("holdem".equals(id)) return HoldemActivity.class;
         if ("l_water".equals(id)) return WaterActivity.class;
         if ("m_econ".equals(id)) return EconActivity.class;
+        if ("m_school".equals(id)) return TaQuizActivity.class;
         if ("m_alerts".equals(id)) return AlertsActivity.class;
         if ("m_portfolio".equals(id)) return PortfolioActivity.class;
         if ("m_paper".equals(id)) return PaperActivity.class;

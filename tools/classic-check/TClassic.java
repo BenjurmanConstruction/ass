@@ -33,7 +33,7 @@ public class TClassic {
             }
             // Play it for real, free spins and all, and compare with the worked-out figure.
             long bet = 0, won = 0;
-            int spins = a.length > 0 ? 6000000 : 1500000;
+            int spins = a.length > 0 ? 24000000 : 6000000;
             for (int i = 0; i < spins; i++) {
                 bet += 3L * m.lines;
                 ClassicSlotMath.Spin s = ClassicSlotMath.spin(m, r, m.lines, 3, 1);

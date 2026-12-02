@@ -4,6 +4,35 @@ package app.easywake;
 final class Recipes {
     private Recipes() {}
 
+    // ---- every recipe, the first dinners and the ones in MoreRecipes, by one index.
+    // The sections come in this order on the screen.
+    static final String[] SECTIONS = {MoreRecipes.STEAM, MoreRecipes.SAUCE,
+            MoreRecipes.DINNERS, MoreRecipes.MEALS};
+
+    static int count() {
+        return NAMES.length + MoreRecipes.ALL.length;
+    }
+
+    static String section(int i) {
+        return i < NAMES.length ? MoreRecipes.DINNERS : MoreRecipes.ALL[i - NAMES.length][0];
+    }
+
+    static String name(int i) {
+        return i < NAMES.length ? NAMES[i] : MoreRecipes.ALL[i - NAMES.length][1];
+    }
+
+    static String info(int i) {
+        return i < NAMES.length ? INFO[i] : MoreRecipes.ALL[i - NAMES.length][2];
+    }
+
+    static String[] ingredients(int i) {
+        return i < NAMES.length ? INGREDIENTS[i] : MoreRecipes.ALL[i - NAMES.length][3].split("\\|");
+    }
+
+    static String[] steps(int i) {
+        return i < NAMES.length ? STEPS[i] : MoreRecipes.ALL[i - NAMES.length][4].split("\\|");
+    }
+
     static final String[] NAMES = {
             "One-pan lemon chicken and potatoes",
             "Ground beef tacos",

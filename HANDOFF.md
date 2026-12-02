@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v51**.
+- Latest release: **v52**.
 
 ## Standing rules
 
@@ -472,6 +472,15 @@ player name and uninstall.
   cancels. `tools/walk-check/TWalk.java` walks from the front door to every game.
 - Machine art for the floor lives at y 3000+ on the atlas (`CasinoArt.CLASSICS`), sign 34.
 - Not yet tried on a phone: the cabinet screen's touch layout, the Games button position.
+
+### v52: 31 more recipes, steamed vegetables first (owner request)
+
+- `MoreRecipes.java`: 14 steamed vegetables (times from lid-on, chop-and-rest for broccoli-type
+  vegetables, mustard powder for frozen ones), 4 sauces, 13 more meals. One row per recipe,
+  ingredients and steps split on `|`. `Recipes.count()/name(i)/...` cover old and new by one index.
+- The recipes screen is now grouped: Steamed vegetables (with a short rules note), Sauces,
+  Dinners (the first 14), More meals. Same skill-tree node (`l_recipes`), nothing newly locked.
+- To add recipes: add a row to `MoreRecipes.ALL`. The owner wants more of these.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

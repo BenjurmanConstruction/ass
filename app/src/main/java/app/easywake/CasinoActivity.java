@@ -638,6 +638,9 @@ public class CasinoActivity extends Activity {
             case "themeslot":
                 i = new Intent(this, ThemeSlotActivity.class).putExtra("theme", s.extra);
                 break;
+            case "classics":
+                i = new Intent(this, ClassicSlotActivity.class).putExtra("machine", s.extra);
+                break;
             case "pool":
                 i = new Intent(this, PoolActivity.class)
                         .putExtra("venue", s.extra == 1 ? "casino" : "bar");
@@ -654,6 +657,51 @@ public class CasinoActivity extends Activity {
         }
         stickX = stickY = 0;
         startActivity(i);
+    }
+
+    /** A list of every game, nearest first: pick one and you are walked there and seated. */
+    private void games() {
+        final List<CasinoWorld.Spot> list = new ArrayList<>();
+        final float px, pz;
+        synchronized (world) {
+            px = world.player.x;
+            pz = world.player.z;
+            if (world.traffic.driving != null) {
+                overlay.show("Get out of the car first.");
+                return;
+            }
+            for (CasinoWorld.Spot s : world.spots) {
+                if (s.type == CasinoWorld.GAME && world.available(s)) list.add(s);
+            }
+        }
+        java.util.Collections.sort(list, new java.util.Comparator<CasinoWorld.Spot>() {
+            @Override
+            public int compare(CasinoWorld.Spot a, CasinoWorld.Spot b) {
+                return Double.compare(Math.hypot(a.x - px, a.z - pz),
+                        Math.hypot(b.x - px, b.z - pz));
+            }
+        });
+        if (list.isEmpty()) {
+            overlay.show("Nothing is open right now.");
+            return;
+        }
+        String[] names = new String[list.size()];
+        for (int i = 0; i < names.length; i++) {
+            CasinoWorld.Spot s = list.get(i);
+            names[i] = String.format(Locale.US, "%s  \u2022  %.0f m", s.label,
+                    Math.hypot(s.x - px, s.z - pz));
+        }
+        new AlertDialog.Builder(this).setTitle("Walk me to...")
+                .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dlg, int which) {
+                        CasinoWorld.Spot s = list.get(which);
+                        stickX = stickY = 0;
+                        synchronized (world) {
+                            world.walkTo(s);
+                        }
+                    }
+                }).setNegativeButton("Cancel", null).show();
     }
 
     private void info(String title, String text) {
@@ -2302,7 +2350,7 @@ public class CasinoActivity extends Activity {
         private final RectF kickBtn = new RectF(), blockBtn = new RectF(), dodgeBtn = new RectF();
         private final RectF punchBtn = new RectF(), shootBtn = new RectF(),
                 backBtn = new RectF(), phoneBtn = new RectF(), jobsBtn = new RectF(),
-                bagBtn = new RectF(), miniBtn = new RectF();
+                bagBtn = new RectF(), miniBtn = new RectF(), gamesBtn = new RectF();
         private final List<RectF> actionBtns = new ArrayList<>();
         private int coupons = -1, shownGain;
         private long couponsAt, gainUntil;
@@ -2328,13 +2376,17 @@ public class CasinoActivity extends Activity {
             int w = getWidth(), h = getHeight();
             float escort, suspicion;
             boolean alarm, watched, trespass, pistol;
-            String toast, target = null;
+            String toast, target = null, walking;
+            CasinoWorld.Spot arrived;
             synchronized (world) {
                 System.arraycopy(viewProj, 0, vpCopy, 0, 16);
                 actions = world.actions();
                 escort = world.escort;
                 toast = world.toast;
                 world.toast = null;
+                arrived = world.autoArrived;
+                world.autoArrived = null;
+                walking = world.autoSpot == null ? null : world.autoSpot.label;
                 suspicion = world.suspicion;
                 alarm = world.alarm;
                 watched = world.watched;
@@ -2393,6 +2445,23 @@ public class CasinoActivity extends Activity {
             topButton(c, phoneBtn, "Phone", 0xFFE6B869);
             topButton(c, bagBtn, "Bag", 0xFFE6B869);
             topButton(c, jobsBtn, "Jobs", target != null ? 0xFFFF6A6A : 0xFFE6B869);
+            gamesBtn.set(w - 308 * d, 12 * d, w - 236 * d, 52 * d);
+            topButton(c, gamesBtn, "Games", walking != null ? 0xFF6CFF8A : 0xFFE6B869);
+            if (walking != null) {
+                paint.setTextAlign(Paint.Align.CENTER);
+                paint.setTextSize(13 * d);
+                bubble(c, "Walking to " + walking + ". Move the stick to stop.", w / 2f,
+                        h * 0.22f, 1);
+            }
+            if (arrived != null) {
+                final CasinoWorld.Spot seat = arrived;
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        useSpot(seat);
+                    }
+                });
+            }
 
             // Your coupons, always on screen.
             long now = SystemClock.uptimeMillis();
@@ -3015,12 +3084,14 @@ public class CasinoActivity extends Activity {
                         return true;
                     }
                     if (phoneBtn.contains(x, y) || bagBtn.contains(x, y)
-                            || jobsBtn.contains(x, y) || miniBtn.contains(x, y)) {
+                            || jobsBtn.contains(x, y) || miniBtn.contains(x, y)
+                            || gamesBtn.contains(x, y)) {
                         stickX = stickY = 0;
                         stickId = -1;
                         if (phoneBtn.contains(x, y)) phone();
                         else if (bagBtn.contains(x, y)) bag();
                         else if (jobsBtn.contains(x, y)) jobs();
+                        else if (gamesBtn.contains(x, y)) games();
                         else openMap();
                         return true;
                     }

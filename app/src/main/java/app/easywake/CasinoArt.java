@@ -65,7 +65,9 @@ final class CasinoArt {
 
     /** The original twelve, then the themed video slots (ThemeSlotMath) from 12 on. */
     static final int THEMED = 12;
-    static final int MACHINES = THEMED + ThemeSlotMath.THEMES.length;
+    /** After those come the classic three-reel machines (ClassicSlotMath). */
+    static final int CLASSICS = THEMED + ThemeSlotMath.THEMES.length;
+    static final int MACHINES = CLASSICS + ClassicSlotMath.MACHINES.length;
     static final int VIDEO_POKER = 11;
     static final String[] MACHINE_NAMES = names();
     /** Each machine's glow color. */
@@ -77,8 +79,11 @@ final class CasinoArt {
                 "THUNDER WHEEL", "LUCKY 7s JACKPOT", "LUCKY SEVENS", "ROYAL RICHES", "VIDEO POKER"};
         String[] out = new String[MACHINES];
         System.arraycopy(base, 0, out, 0, THEMED);
-        for (int i = THEMED; i < MACHINES; i++) {
+        for (int i = THEMED; i < CLASSICS; i++) {
             out[i] = ThemeSlotMath.THEMES[i - THEMED].name.toUpperCase(java.util.Locale.US);
+        }
+        for (int i = CLASSICS; i < MACHINES; i++) {
+            out[i] = ClassicSlotMath.MACHINES[i - CLASSICS].name.toUpperCase(java.util.Locale.US);
         }
         return out;
     }
@@ -88,7 +93,8 @@ final class CasinoArt {
                 0xFF4CE0A0, 0xFFFF8F00, 0xFF82B1FF, 0xFFFF1744, 0xFFFF5252, 0xFFB388FF, 0xFF40C4FF};
         int[] out = new int[MACHINES];
         System.arraycopy(base, 0, out, 0, THEMED);
-        for (int i = THEMED; i < MACHINES; i++) out[i] = ThemeSlotMath.THEMES[i - THEMED].accent;
+        for (int i = THEMED; i < CLASSICS; i++) out[i] = ThemeSlotMath.THEMES[i - THEMED].accent;
+        for (int i = CLASSICS; i < MACHINES; i++) out[i] = ClassicSlotMath.MACHINES[i - CLASSICS].accent;
         return out;
     }
     /** Each machine's screen background, top and bottom. */
@@ -98,8 +104,12 @@ final class CasinoArt {
             {0xFF4A0A0A, 0xFF180303}, {0xFF3A0A0A, 0xFF120303}, {0xFF22104A, 0xFF0A0418},
             {0xFF0A1E4A, 0xFF030918}};
 
-    /** The themed machines live in the lower half of the sheet, from y 2048. */
+    /**
+     * The themed machines live in the lower half of the sheet, from y 2048, and the
+     * classic reels below the last row of signs, from y 3000.
+     */
     private static int machineTop(int m) {
+        if (m >= CLASSICS) return 3000 + ((m - CLASSICS) / 6) * 188;
         return m < THEMED ? (m / 6) * 188 : 2048 + ((m - THEMED) / 6) * 188;
     }
 
@@ -119,19 +129,19 @@ final class CasinoArt {
             "STAFF ONLY", "VACANCY", "VAULT", "SECURITY", "MANAGER", "OPEN 24 HRS", "GOLD RUSH",
             "THREADS", "BULLSEYE RANGE", "GUNS & PAWN", "POLICE", "SPRAY SHOP", "VIDEO SLOTS",
             "BILLIARDS", "BURGER BARN", "PIXEL PALACE", "SUDS LAUNDROMAT", "GAS 'N GO",
-            "FOUNDERS PARK", "LOCK-UP GARAGES"};
+            "FOUNDERS PARK", "LOCK-UP GARAGES", "CLASSIC REELS"};
     static final int PENNY = 0, PARLOR = 1, HOLDEM = 2, BLACKJACK = 3, ROULETTE = 4, POKER = 5,
             CASHIER = 6, CLASSIC = 7, GILDED = 8, PAWN = 9, DINER = 10, MOTEL = 11, BAR = 12,
             HIGH = 13, STAFF = 14, VACANCY = 15, VAULT = 16, SECURITY = 17, MANAGER = 18,
             OPEN = 19, GOLDRUSH = 20, THREADS = 21, RANGE = 22, GUNS = 23, POLICE = 24,
             SPRAY = 25, VIDEO_SLOTS = 26, BILLIARDS = 27, BURGER = 28, ARCADE = 29, LAUNDRY = 30,
-            GAS = 31, PARK = 32, GARAGE = 33;
+            GAS = 31, PARK = 32, GARAGE = 33, REELS = 34;
     private static final int[] SIGN_COLOR = {0xFF4CE0A0, 0xFFFFB300, 0xFFE6B869, 0xFFE6B869,
             0xFFE6B869, 0xFF40C4FF, 0xFFE6B869, 0xFFFF5252, 0xFFFFC94A, 0xFF69F0AE, 0xFFFF6FA8,
             0xFF6EC8FF, 0xFFFF4A3A, 0xFFD6A8FF, 0xFFFFFFFF, 0xFFFF3B30, 0xFFC0C4CC, 0xFF9AA4B4,
             0xFFE6B869, 0xFFFF6FA8, 0xFFFFD24A, 0xFF4AE0D0, 0xFFFF6A2A, 0xFFFF4A3A,
             0xFF6A9AFF, 0xFF6CFF8A, 0xFFFF6AD5, 0xFF6CFFB0, 0xFFFFB84A, 0xFF8A6AFF, 0xFF8AF0FF,
-            0xFFFF5A3A, 0xFF8AE07A, 0xFFFFC84A};
+            0xFFFF5A3A, 0xFF8AE07A, 0xFFFFC84A, 0xFFFF3D3D};
 
     static Region sign(int i) {
         if (i >= 28) return new Region((i % 2) * 512 + 4, 2440 + ((i - 28) / 2) * 100, 504, 92);
@@ -165,6 +175,10 @@ final class CasinoArt {
 
     private static void paintScreen(Painter p, int m) {
         Region r = screen(m);
+        if (m >= CLASSICS) {
+            paintClassic(p, m, r);
+            return;
+        }
         if (m >= THEMED) {
             paintThemed(p, m, r);
             return;
@@ -238,6 +252,102 @@ final class CasinoArt {
         p.rect(r.x, r.y + r.h - 24, r.w, 24, 0xFF05060A);
         p.text("WIN 0", r.x + 8, r.y + r.h - 12, 10, 0xFFFFE082, true, 0);
         p.text("SPIN", r.x + r.w - 8, r.y + r.h - 12, 10, th.accent, true, 2);
+    }
+
+    /** A classic machine's front: three cream reels behind glass, a payline, an LED strip. */
+    private static void paintClassic(Painter p, int m, Region r) {
+        ClassicSlotMath.Machine cm = ClassicSlotMath.MACHINES[m - CLASSICS];
+        int glow = cm.accent;
+        p.vgradient(r.x, r.y, r.w, r.h, darker(glow, 0.45f), darker(glow, 0.12f));
+        float gx = r.x + 14, gy = r.y + 8, gw = r.w - 28, gh = r.h - 36, cw = gw / 3;
+        p.rect(gx - 3, gy - 3, gw + 6, gh + 6, 0xFFC9CED6);
+        p.rect(gx - 1, gy - 1, gw + 2, gh + 2, 0xFF07080B);
+        for (int c = 0; c < 3; c++) {
+            float x = gx + c * cw + 1;
+            // Darker at the top and bottom, as the reel curves away.
+            p.vgradient(x, gy, cw - 2, gh / 2, 0xFF8E8A7E, 0xFFFFFDF4);
+            p.vgradient(x, gy + gh / 2, cw - 2, gh / 2, 0xFFFFFDF4, 0xFF8E8A7E);
+            int n = cm.strip[c].length;
+            int stop = (m * 5 + c * 3) % n;
+            for (int row = -1; row <= 1; row++) {
+                int sym = cm.strip[c][((stop + row) % n + n) % n];
+                classicSymbol(p, sym, x + (cw - 2) / 2, gy + gh / 2 + row * gh * 0.36f,
+                        Math.min(cw, gh * 0.4f), cm, m);
+            }
+        }
+        p.rect(gx, gy + gh / 2 - 0.5f, gw, 1.5f, 0xCCFF3B30);
+        p.rect(r.x, r.y + r.h - 24, r.w, 24, 0xFF05060A);
+        p.text("CREDITS 500", r.x + 8, r.y + r.h - 12, 10, 0xFFFF2A1E, true, 0);
+        p.text(cm.lines + (cm.lines == 1 ? " LINE" : " LINES"), r.x + r.w - 8, r.y + r.h - 12, 10,
+                glow, true, 2);
+    }
+
+    /** One classic reel symbol, small enough for a machine across the room. */
+    private static void classicSymbol(Painter p, int sym, float x, float y, float s,
+                                      ClassicSlotMath.Machine cm, int m) {
+        switch (sym) {
+            case ClassicSlotMath.BLANK:
+                return;
+            case ClassicSlotMath.SEVEN:
+                p.text("7", x, y, s * 0.95f, 0xFFE0131B, true, 1);
+                return;
+            case ClassicSlotMath.SEVEN_W:
+                p.text("7", x, y, s * 0.95f, 0xFF1B2A6B, true, 1);
+                p.text("7", x - 1, y - 1, s * 0.9f, 0xFFF4F6FA, true, 1);
+                return;
+            case ClassicSlotMath.SEVEN_B:
+                p.text("7", x, y, s * 0.95f, 0xFF1560D8, true, 1);
+                return;
+            case ClassicSlotMath.BAR1:
+            case ClassicSlotMath.BAR2:
+            case ClassicSlotMath.BAR3: {
+                int n = sym - ClassicSlotMath.BAR1 + 1;
+                float h = s * (n == 1 ? 0.3f : n == 2 ? 0.24f : 0.19f);
+                float total = n * h + (n - 1) * 1.5f;
+                for (int i = 0; i < n; i++) {
+                    float top = y - total / 2 + i * (h + 1.5f);
+                    p.roundRect(x - s * 0.4f, top, s * 0.8f, h, 2, 0xFF111111);
+                    p.text("BAR", x, top + h / 2, h * 0.8f, 0xFFFFFFFF, true, 1);
+                }
+                return;
+            }
+            case ClassicSlotMath.CHERRY:
+                symbol(p, 2, x, y, s, m);
+                return;
+            case ClassicSlotMath.WILD:
+                p.oval(x, y, s * 0.38f, s * 0.3f, cm.look == ClassicSlotMath.GOLD ? 0xFFFFC53D
+                        : 0xFF4FB8FF);
+                p.text(cm.wildMult + "X", x, y, s * 0.36f, 0xFF10131C, true, 1);
+                return;
+            case ClassicSlotMath.BELL:
+                symbol(p, 4, x, y, s, m);
+                return;
+            case ClassicSlotMath.STAR:
+                p.text("\u2605", x, y, s * 0.8f, 0xFFE09A12, true, 1);
+                return;
+            case ClassicSlotMath.HEART:
+                p.text("\u2665", x, y, s * 0.8f, 0xFFD81B3A, true, 1);
+                return;
+            case ClassicSlotMath.SPADE:
+                p.text("\u2660", x, y, s * 0.8f, 0xFF10131C, true, 1);
+                return;
+            case ClassicSlotMath.DIAMOND:
+                p.text("\u2666", x, y, s * 0.8f, 0xFFD81B3A, true, 1);
+                return;
+            case ClassicSlotMath.SHOE:
+                p.text("U", x, y, s * 0.8f, 0xFF6A7382, true, 1);
+                return;
+            case ClassicSlotMath.BONUS:
+                p.oval(x, y, s * 0.36f, s * 0.36f, 0xFFFF7A1A);
+                p.text("FREE", x, y, s * 0.24f, 0xFFFFFFFF, true, 1);
+                return;
+            default: {
+                int col = sym == ClassicSlotMath.LEMON ? 0xFFF2D21B
+                        : sym == ClassicSlotMath.ORANGE ? 0xFFF28A1B
+                        : sym == ClassicSlotMath.PLUM ? 0xFF7A3AC8 : 0xFFE0354A;
+                p.oval(x, y, s * 0.32f, s * 0.28f, col);
+            }
+        }
     }
 
     /** A small reel symbol: a 7, a bar, a cherry, a gem, a bell or a coin. */

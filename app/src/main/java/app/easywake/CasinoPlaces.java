@@ -35,7 +35,8 @@ final class CasinoPlaces {
     /** Security's rounds: x, z, seconds to wait, facing, sit. */
     static final float[][] FLOOR_PATROL = {
             {-4, 11, 2, NAN, 0}, {-14, 6, 3, NAN, 0}, {-14, -4, 2, NAN, 0}, {0, -5, 3, NAN, 0},
-            {12, -6, 2, NAN, 0}, {14, 6, 3, NAN, 0}, {4, 11, 2, NAN, 0}};
+            {12, -6, 2, NAN, 0}, {15.5f, 5.5f, 3, NAN, 0}, {16.2f, 11.8f, 0, NAN, 0},
+            {4, 11.8f, 2, NAN, 0}};
     static final float[][] BACK_PATROL = {
             {-14, -15.5f, 3, NAN, 0}, {6, -15.5f, 0, NAN, 0}, {6, -20, 5, SOUTH, 0},
             {6, -15.5f, 0, NAN, 0}, {16, -15.5f, 3, NAN, 0}};

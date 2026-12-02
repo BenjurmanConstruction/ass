@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v50**.
+- Latest release: **v51**.
 
 ## Standing rules
 
@@ -452,6 +452,26 @@ player name and uninstall.
 - Owner asked for CME's own FedWatch numbers. CME has no free feed and its site blocks automated reading, so the card keeps working the odds out from fed funds futures (the same method) and now has an "Open CME FedWatch" link to the official page, also shown when the sum fails.
 - `RateOdds.meetingMonthPrice()`: if the dated contract ticker doesn't answer and the meeting is this month, it tries the front-month `ZQ=F`, which is the same contract.
 - Still not confirmed on a phone that Yahoo answers for `ZQZ26.CBT`; it can't be fetched from the build sandbox.
+
+### v51: classic reel machines, "Games" list that walks you there
+
+- **Classic reels** (skill tree, Casino branch, `classics`, 40 KP, level 2): eight three-reel
+  machines in a new bank in the south-east of the main floor. `ClassicSlotMath` (pure Java) holds
+  the reel strips, virtual-reel weights and pay rules, and works out the exact payback, hit rate
+  and top-prize odds by listing every stop. Names are our own: Triple Sevens, Golden Doubler,
+  Triple Brilliant, Tenfold Fortune (1 line), Liberty Bell, Cherry Bomb (3 lines), Five Alarm
+  Sevens (5 lines, free spins), Diamond Line 5X (5 lines). All pay 95 to 96.6% at 3 coins.
+  `tools/classic-check/TClassic.java` checks the paybacks and pay rules: run it after any change
+  to strips or pays.
+- `ClassicSlotActivity` draws the cabinet (marquee, curved reels, LED meters, deck buttons, pull
+  lever, paytable glass). Coin sizes 1/5/25/100, 1 to 3 coins a line. Odds button shows the
+  numbers for the machine.
+- **Easier sitting down**: games can be used from 2.4 m instead of 1.5 m (`GAME_REACH`). New
+  **Games** button on the casino screen lists every open game nearest first; picking one walks
+  you there (`CasinoWorld.walkTo`, uses the nav grid) and sits you down. Moving the stick
+  cancels. `tools/walk-check/TWalk.java` walks from the front door to every game.
+- Machine art for the floor lives at y 3000+ on the atlas (`CasinoArt.CLASSICS`), sign 34.
+- Not yet tried on a phone: the cabinet screen's touch layout, the Games button position.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

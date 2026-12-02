@@ -171,6 +171,12 @@
             android:screenOrientation="sensorLandscape" />
 
         <activity
+            android:name=".ClassicSlotActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:screenOrientation="sensorLandscape" />
+
+        <activity
             android:name=".PoolActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"

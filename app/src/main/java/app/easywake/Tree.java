@@ -67,6 +67,11 @@ final class Tree {
             new Node("slot2", 0, FEATURE, "Royal Riches slot",
                     "A five-reel slot with ten lines, a wild star and free spins.",
                     60, 4, "slot", null),
+            new Node("classics", 0, FEATURE, "Classic reels",
+                    "Eight three-reel machines with one, three or five lines: sevens, bars, "
+                            + "2X to 10X diamonds, a brass Liberty Bell, a fruit machine and "
+                            + "one with free spins. Exact odds on every machine.", 40, 2,
+                    null, null),
             new Node("blackjack", 0, FEATURE, "Blackjack",
                     "Beat the dealer to 21. Blackjack pays 3 to 2.", 50, 3, "slot", null),
             new Node("vpoker", 0, FEATURE, "Video poker",
@@ -319,6 +324,7 @@ final class Tree {
         if ("pegs".equals(id)) return PegsActivity.class;
         if ("blackjack".equals(id)) return BlackjackActivity.class;
         if ("slot2".equals(id)) return Slot2Activity.class;
+        if ("classics".equals(id)) return ClassicSlotActivity.class;
         if ("vpoker".equals(id)) return VideoPokerActivity.class;
         if ("roulette".equals(id)) return RouletteActivity.class;
         if ("holdem".equals(id)) return HoldemActivity.class;

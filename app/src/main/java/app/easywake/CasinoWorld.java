@@ -598,6 +598,25 @@ final class CasinoWorld {
         spots.add(new Spot("Royal Riches", "slot2", 0, "slot2", -2.0f, -10.1f, SOUTH));
         hangingSign(-2.0f, -8.4f, 3.6f, CasinoArt.CLASSIC, 0);
 
+        // ---- Classic reels: eight three-reel machines back to back in the south-east.
+        for (int i = 0; i < 4; i++) {
+            float x = 8.0f + i * 2.1f;
+            cabinet(x, 8.2f, NORTH, CasinoArt.CLASSICS + i, true);
+            spots.add(new Spot(ClassicSlotMath.MACHINES[i].name, "classics", i, "classics", x,
+                    6.9f, SOUTH));
+            cabinet(x, 9.0f, SOUTH, CasinoArt.CLASSICS + 4 + i, true);
+            spots.add(new Spot(ClassicSlotMath.MACHINES[4 + i].name, "classics", 4 + i,
+                    "classics", x, 10.3f, NORTH));
+        }
+        solid(7.3f, 7.85f, 15.0f, 9.35f, 2.4f);
+        m.boxAA(7.2f, 0, 8.55f, 15.1f, 0.1f, 8.65f, 0xFFFF3D3D, 0.9f);
+        m.boxAA(9.2f, 3.3f, 8.54f, 13.1f, 4.1f, 8.66f, 0xFF050507, 0);
+        m.panel(11.15f, 8.52f, NORTH, 3.8f, 3.35f, 4.05f, 0xFFFFFFFF, 1,
+                CasinoArt.sign(CasinoArt.REELS));
+        m.panel(11.15f, 8.68f, SOUTH, 3.8f, 3.35f, 4.05f, 0xFFFFFFFF, 1,
+                CasinoArt.sign(CasinoArt.REELS));
+        m.boxAA(11.13f, 4.1f, 8.59f, 11.17f, CEIL, 8.61f, 0xFF2A2A2A, 0);
+
         // ---- Texas Hold'em table.
         float hx = 8, hz = 1.5f;
         m.cylinder(hx, hz, 0.7f, 0.35f, 0, 0.62f, 0xFF1A120E, 0, 0, 16);
@@ -1197,6 +1216,95 @@ final class CasinoWorld {
     static final float DOWN_TIME = 3.4f;
     static final float PUNCH_TIME = 0.42f;
     static final float SPEED = 3.3f, DRAG_SPEED = 1.7f;
+    /** How close you need to be to sit down at a game. */
+    static final float GAME_REACH = 2.4f;
+
+    // ---- walking you to a game picked from the list
+    /** Where you are being walked to, or null. */
+    Spot autoSpot;
+    /** Set for a moment when you get there, for the screen to sit you down. */
+    Spot autoArrived;
+    private float[] autoPath;
+    private int autoI, autoFails;
+    private float autoRepath, autoStuck, autoLastX, autoLastZ;
+
+    /** Starts walking you to a spot; pushing the stick takes over again. */
+    void walkTo(Spot s) {
+        autoSpot = s;
+        autoArrived = null;
+        autoPath = null;
+        autoRepath = 0;
+        autoStuck = 0;
+        autoFails = 0;
+        autoLastX = player.x;
+        autoLastZ = player.z;
+    }
+
+    /** One step of the walk; false when it has finished or given up. */
+    private boolean autoWalk(float dt) {
+        Person me = player;
+        Spot s = autoSpot;
+        float tx = s.x, tz = s.z;
+        if (Math.hypot(tx - me.x, tz - me.z) < 0.5f) {
+            autoArrived = s;
+            autoSpot = null;
+            autoPath = null;
+            return false;
+        }
+        autoRepath -= dt;
+        if (autoRepath <= 0) {
+            autoPath = nav == null || nav.clear(me.x, me.z, tx, tz) ? null
+                    : nav.find(me.x, me.z, tx, tz, 6000);
+            autoI = 0;
+            autoRepath = 1.2f;
+        }
+        float wx = tx, wz = tz;
+        if (autoPath != null) {
+            // Skip ahead to the furthest corner that can be walked straight to.
+            while (autoI < autoPath.length / 2 - 1
+                    && nav.clear(me.x, me.z, autoPath[autoI * 2 + 2], autoPath[autoI * 2 + 3])) {
+                autoI++;
+            }
+            wx = autoPath[autoI * 2];
+            wz = autoPath[autoI * 2 + 1];
+            if (Math.hypot(wx - me.x, wz - me.z) < 0.3f && autoI < autoPath.length / 2 - 1) {
+                autoI++;
+                wx = autoPath[autoI * 2];
+                wz = autoPath[autoI * 2 + 1];
+            }
+        }
+        float dx = wx - me.x, dz = wz - me.z;
+        float l = (float) Math.hypot(dx, dz);
+        if (l > 1e-4f) {
+            dx /= l;
+            dz /= l;
+            float pace = SPEED * 1.5f;
+            me.yaw = turn(me.yaw, (float) Math.atan2(dx, -dz), dt * 10);
+            float stepLen = Math.min(l, pace * dt);
+            me.x += dx * stepLen;
+            me.z += dz * stepLen;
+            me.walk = 1;
+            me.phase += dt * 9.5f * 1.3f;
+            if (lookT <= 0) camYaw = turn(camYaw, me.yaw, dt * 1.8f);
+        }
+        // Not getting anywhere: look for another way, and give up after three tries.
+        autoStuck += dt;
+        if (autoStuck > 1.5f) {
+            if (Math.hypot(me.x - autoLastX, me.z - autoLastZ) < 0.4f) {
+                if (++autoFails >= 3) {
+                    autoSpot = null;
+                    autoPath = null;
+                    toast = "Couldn't find a way there from here.";
+                    return false;
+                }
+                autoRepath = 0;
+            }
+            autoStuck = 0;
+            autoLastX = me.x;
+            autoLastZ = me.z;
+        }
+        return true;
+    }
 
     final List<Person> people = new ArrayList<>();
     final Person player = new Person();
@@ -1529,7 +1637,19 @@ final class CasinoWorld {
         // Stick pushed all the way: run.
         running = mag > 0.9f && dragging == null && !aiming && me.act == CasinoFight.NONE;
         if (running) speed *= 1.65f;
-        if (mag > 0.08f) {
+        boolean autoMoving = false;
+        if (autoSpot != null) {
+            if (mag > 0.25f || alarm || picking || me.down > 0 || traffic.driving != null
+                    || escort > 0 || dragging != null) {
+                autoSpot = null;
+                autoPath = null;
+            } else {
+                autoMoving = autoWalk(dt);
+            }
+        }
+        if (autoMoving) {
+            running = true;
+        } else if (mag > 0.08f) {
             float fx = (float) Math.sin(camYaw), fz = (float) -Math.cos(camYaw);
             float rx = (float) Math.cos(camYaw), rz = (float) Math.sin(camYaw);
             float dx = rx * sx - fx * sy, dz = rz * sx - fz * sy;
@@ -3394,11 +3514,13 @@ final class CasinoWorld {
             }
         }
         Spot spot = null;
-        float bestS = 1.5f * 1.5f;
+        float bestS = Float.MAX_VALUE;
         for (Spot s : spots) {
             if (!available(s)) continue;
             float dd = dist2(s.x, s.z, player.x, player.z);
-            if (dd < bestS) {
+            // Games can be sat down at from a couple of steps away; the rest need to be close.
+            float reach = s.type == GAME ? GAME_REACH : 1.5f;
+            if (dd < reach * reach && dd < bestS) {
                 bestS = dd;
                 spot = s;
             }

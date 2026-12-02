@@ -300,6 +300,15 @@
             android:exported="false" />
 
         <receiver
+            android:name=".StopwatchReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name=".StopwatchActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <receiver
             android:name=".AlarmReceiver"
             android:exported="false" />
 

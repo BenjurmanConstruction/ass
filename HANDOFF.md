@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v53**.
+- Latest release: **v54**.
 
 ## Standing rules
 
@@ -508,6 +508,24 @@ player name and uninstall.
   values and the bag. An average room is worth about 2,850 coupons.
 - Not yet tried on a phone: the Sneak button position, the inventory dialog's look, how hard the
   occupied rooms feel. There is no crouching pose yet: sneaking only changes speed and detection.
+
+### v54: Stopwatch, eight kinds on one screen (owner request)
+
+- Skill tree: Life tools, `l_stopwatch`, 25 KP, level 2. Portrait.
+- `Watches.java` (pure Java) keeps all the time: `Watch` (laps), `Countdown`, `Seq` (phases in a
+  row: intervals, focus sessions, breathing), `Chess` (two-sided game clock) and `All`, the whole
+  set saved as text in Prefs `stopwatch`. Times are wall-clock ms, so things keep running while
+  the app is shut. `tools/watch-check/TWatch.java` checks it.
+- `StopwatchView.java` draws everything by hand (no widgets): a row of types, then one face per
+  type. Types: Stopwatch (dial + laps, best green, worst red), Timer, Intervals (Tabata and
+  other presets, custom), Focus (25/5 style), Game clock, Multi (up to 8 named stopwatches),
+  Kitchen (up to 8 named countdowns; presets match the steaming recipes), Breathe.
+  It talks to the screen through `StopwatchView.Host`, which is how it is previewed off-phone.
+- `StopwatchActivity` saves, makes the sounds (ToneGenerator on the alarm stream) and shows the
+  dialogs. `StopwatchAlerts` + `StopwatchReceiver` post a notification when a countdown ends or
+  a focus phase changes while the screen is shut (one alarm for whatever is next).
+- Not yet tried on a phone: the beeps, the notification, the number-picker dialogs.
+- To add a type: a constant and name in `Watches`, a face in `StopwatchView.onDraw`.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

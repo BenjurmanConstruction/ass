@@ -197,6 +197,10 @@ final class Tree {
                     null, null),
             new Node("l_recipes", 3, FEATURE, "Dinner recipes",
                     "Fourteen easy dinners with short ingredient lists.", 30, 2, null, null),
+            new Node("l_stopwatch", 3, FEATURE, "Stopwatch",
+                    "Eight kinds on one screen: stopwatch with laps, timer, intervals, focus "
+                            + "sessions, a two-player game clock, several stopwatches at "
+                            + "once, kitchen timers and breathing.", 25, 2, null, null),
             new Node("l_goals", 3, FEATURE, "Goal maker",
                     "Set goals, track progress, earn points for finishing.", 30, 2, null,
                     null),
@@ -336,6 +340,7 @@ final class Tree {
         if ("m_paper".equals(id)) return PaperActivity.class;
         if ("l_weather".equals(id)) return WeatherActivity.class;
         if ("l_recipes".equals(id)) return RecipesActivity.class;
+        if ("l_stopwatch".equals(id)) return StopwatchActivity.class;
         if ("l_goals".equals(id)) return GoalsActivity.class;
         if ("l_reminders".equals(id)) return RemindersActivity.class;
         return null;

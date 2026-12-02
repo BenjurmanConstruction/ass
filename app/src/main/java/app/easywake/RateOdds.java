@@ -97,6 +97,22 @@ final class RateOdds {
         return s.last;
     }
 
+    /**
+     * The meeting month's contract. If its own ticker doesn't answer and the meeting is
+     * this month, the front-month ticker (ZQ=F) is the same contract, so that is tried.
+     */
+    private static double meetingMonthPrice(int y, int m) throws Exception {
+        try {
+            return price(contract(y, m));
+        } catch (Exception e) {
+            Calendar now = Calendar.getInstance();
+            if (now.get(Calendar.YEAR) == y && now.get(Calendar.MONTH) + 1 == m) {
+                return price("ZQ=F");
+            }
+            throw e;
+        }
+    }
+
     /** Uses the internet, so call it off the main thread. */
     static Result load(long now) {
         Result r = new Result();
@@ -114,7 +130,7 @@ final class RateOdds {
             if (n - d >= 10 || Econ.hasFed(ny, nm)) {
                 // Enough days left after the decision for this month's price to show it.
                 if (n - d < 3) return r;
-                price = price(contract(y, m));
+                price = meetingMonthPrice(y, m);
                 rateAfter = after(rateNow, price, n, d);
                 usedMonth = m;
             } else {
@@ -134,8 +150,10 @@ final class RateOdds {
                     + new SimpleDateFormat("MMMM", Locale.US).format(c.getTime())
                     + " fed funds futures price (" + String.format(Locale.US, "%.3f", price)
                     + ") and today's overnight rate ("
-                    + String.format(Locale.US, "%.2f%%", rateNow) + "). The CME FedWatch "
-                    + "tool is the standard source and can differ by a few points.";
+                    + String.format(Locale.US, "%.2f%%", rateNow) + "), the same way the "
+                    + "CME FedWatch tool does it. CME publishes no free feed of its own "
+                    + "numbers, so tap below for the official figures; they can differ "
+                    + "from this by a few points.";
             r.ok = true;
         } catch (Exception e) {
             r.ok = false;

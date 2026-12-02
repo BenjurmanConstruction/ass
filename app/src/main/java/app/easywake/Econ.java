@@ -36,35 +36,42 @@ final class Econ {
     /** Release time in minutes after midnight, New York time. */
     static final int[] ET_MINUTES = {14 * 60, 14 * 60, 510, 510, 510, 510, 510};
 
-    /** What usually follows a number or tone that points to higher rates for longer. */
+    /**
+     * What usually follows a number or tone that points to higher rates. Worded to hold
+     * whether the Fed is raising, holding or cutting: "rate expectations move up" means
+     * more or bigger hikes when it is raising, and fewer or later cuts when it is cutting.
+     */
     static final String[] HAWK = {
-            "Hawkish: no cut, or a cut with talk of slowing down. Yields and the dollar "
-                    + "tend to rise, and tech and small companies usually feel it most.",
+            "Hawkish: a hike, or a hint that rates will go higher or stay high for longer "
+                    + "than traders thought. Yields and the dollar tend to rise, and tech "
+                    + "and small companies usually feel it most.",
             "Hawkish: more officials worried about inflation than traders expected.",
-            "Hot (above forecast) is hawkish: rate-cut odds fall, yields rise and stocks "
-                    + "often drop at the open.",
+            "Hot (above forecast) is hawkish: rate expectations move up, yields rise and "
+                    + "stocks often drop at the open.",
             "Hot is hawkish, but this is a smaller mover. Traders use it to guess the "
                     + "next CPI and PCE.",
-            "Hot is hawkish: this is the inflation gauge the Fed itself watches, so "
-                    + "rate-cut odds fall and yields rise.",
-            "Strong growth means less need for cuts, so yields can rise. Stocks are "
-                    + "usually fine with it unless inflation is the worry.",
+            "Hot is hawkish: this is the inflation gauge the Fed itself watches, so rate "
+                    + "expectations move up and yields rise.",
+            "Strong growth gives the Fed room to keep rates high or raise them, so yields "
+                    + "can rise. Stocks are usually fine with it unless inflation is the "
+                    + "worry.",
             "Strong (more jobs, lower unemployment, faster pay) is hawkish: the Fed has "
-                    + "less reason to cut, so rate-cut odds fall and yields rise."};
-    /** What usually follows a number or tone that points to lower rates sooner. */
+                    + "more room to raise rates or hold them high, so rate expectations "
+                    + "move up and yields rise."};
+    /** What usually follows a number or tone that points to lower rates. */
     static final String[] DOVE = {
-            "Dovish: a cut with more hinted at, or a soft tone on inflation. Yields tend "
-                    + "to fall and stocks usually like it. The press conference half an "
-                    + "hour later often moves markets more than the decision.",
-            "Dovish: more officials leaning toward cuts or worried about jobs.",
-            "Cool (below forecast) is dovish: rate-cut odds rise, yields fall and stocks "
-                    + "usually bounce.",
+            "Dovish: a hold or a cut, or a hint that the Fed is nearly done raising. "
+                    + "Yields tend to fall and stocks usually like it. The press conference "
+                    + "half an hour later often moves markets more than the decision.",
+            "Dovish: more officials worried about jobs and growth than about inflation.",
+            "Cool (below forecast) is dovish: rate expectations ease, yields fall and "
+                    + "stocks usually bounce.",
             "Cool is dovish, with the same small-mover warning.",
-            "Cool is dovish: rate-cut odds rise and yields fall.",
-            "Weak growth adds to rate-cut bets, but a big miss stirs up recession fear, "
-                    + "which stocks don't like.",
-            "Weak is dovish: rate-cut odds rise and yields fall. A very weak number can "
-                    + "still sink stocks on recession fear."};
+            "Cool is dovish: rate expectations ease and yields fall.",
+            "Weak growth pulls rate expectations down, but a big miss stirs up recession "
+                    + "fear, which stocks don't like.",
+            "Weak is dovish: rate expectations ease and yields fall. A very weak number "
+                    + "can still sink stocks on recession fear."};
 
     // Each date is year*10000 + month*100 + day.
     static final int[] FED_DAYS = {20261209, 20270127, 20270317, 20270428, 20270609,

@@ -234,14 +234,37 @@ public class WeekActivity extends Activity {
                 + ", " + when, 13, Ui.ACCENT));
         if (!r.ok) {
             oddsCard.addView(Ui.text(this, "Couldn't work out the odds right now. Check "
-                    + "your internet, or look up the CME FedWatch tool.", 14, Ui.SUB),
+                    + "your internet, or use the official tool:", 14, Ui.SUB),
                     Ui.full(this, 6));
+            oddsCard.addView(fedWatchLink(), Ui.full(this, 8));
             return;
         }
         TextView main = Ui.text(this, r.text, 16, Ui.TEXT);
         main.setTypeface(Ui.medium());
         oddsCard.addView(main, Ui.full(this, 6));
         oddsCard.addView(Ui.text(this, r.detail, 12, Ui.SUB), Ui.full(this, 6));
+        oddsCard.addView(fedWatchLink(), Ui.full(this, 8));
+    }
+
+    /** Opens CME's own FedWatch page in the browser. */
+    private View fedWatchLink() {
+        TextView link = Ui.text(this, "Open CME FedWatch  \u2197", 14, Ui.ACCENT);
+        link.setTypeface(Ui.medium());
+        link.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        link.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                            "https://www.cmegroup.com/markets/interest-rates/"
+                                    + "cme-fedwatch-tool.html")));
+                } catch (Exception e) {
+                    Toast.makeText(WeekActivity.this, "No browser found to open it.",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        return link;
     }
 
     private void loadOdds() {

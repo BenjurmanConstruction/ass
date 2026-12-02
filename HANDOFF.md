@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v49**.
+- Latest release: **v50**.
 
 ## Standing rules
 
@@ -446,6 +446,12 @@ player name and uninstall.
 - **Changing ticker without leaving:** tap the title or the "Ticker" chip to type one (`typeTicker()`), or the "Watchlist" chip for a drop-down of `marketWatch` (`pickWatch()`). `switchTo()` cleans the input with `MarketData.clean`, reloads bars, lines and ratings, and goes back to the previous ticker with a message if the new one can't be loaded (`prevSymbol`).
 - `m_rating` is renamed "Setup rating" and now only gates the rating.
 - A mistake to learn from: a cut-between-two-markers patch removed fields and two methods that sat between the markers. It was caught by the whole-app `javac` pass (missing non-Android symbols) and restored from git. Check what lies between markers before cutting.
+
+### v50: Week ahead wording for a hiking cycle, CME FedWatch link
+- By December 2026 the Fed was **raising** rates (target 3.75% to 4.00%, a quarter-point hike on Dec 9 priced near 96%), but `Econ.HAWK` / `DOVE` talked about "rate-cut odds". Reworded to hold in any cycle: "rate expectations move up / ease". Don't write cut-only or hike-only wording there again.
+- Owner asked for CME's own FedWatch numbers. CME has no free feed and its site blocks automated reading, so the card keeps working the odds out from fed funds futures (the same method) and now has an "Open CME FedWatch" link to the official page, also shown when the sum fails.
+- `RateOdds.meetingMonthPrice()`: if the dated contract ticker doesn't answer and the meeting is this month, it tries the front-month `ZQ=F`, which is the same contract.
+- Still not confirmed on a phone that Yahoo answers for `ZQZ26.CBT`; it can't be fetched from the build sandbox.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

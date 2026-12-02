@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v48**.
+- Latest release: **v49**.
 
 ## Standing rules
 
@@ -427,7 +427,7 @@ player name and uninstall.
 - **`Rating`** (no Android): `rate(Series, intraday)` scores a chart from −100 to +100 with reasons. Points: price vs MA20 (12) and MA50 (12), MA20 vs MA50 (8), MA20 slope against ATR (8), RSI 14 (15, tapering past 70 / 30), MACD above signal (10) and histogram direction (8), price vs VWAP on intraday (15), volume ≥ 1.3× normal behind the last five bars (12). The score is points earned over points possible, so charts with no volume or VWAP still rate. Flipping a chart upside down flips the score exactly. Labels at ±25 and ±60. `overall()` puts the short timeframes (first four) against the long ones in one line.
 - **Timeframes:** `Rating.TF` = 1m, 2m, 5m, 15m, 1h, D, fetched one after another with the new `MarketData.fetchInterval(symbol, interval, range)` (regular hours only), refreshed every two minutes while the chart is open.
 - **On the chart:** a third legend line with each timeframe's score (`State.showRate`, `State.rates`; `FullChart.priceTop()` moves the price panel down 18dp for it and the activity's `priceAt()` uses the same). The "Rating" chip shows the average and opens the full breakdown; the dialog can hide the strip (`fcRate`).
-- **`Levels`** (no Android): swing highs and lows (three bars each side) over the last 400 bars, grouped when within 0.6 ATR (or 0.15% of price), kept when touched twice or more, strongest four. "Levels" chip picks the sources (`fcLv` bitmask): this chart, 15m, 1h, Daily, Weekly, each in its own color; borrowed timeframes are fetched with `fetchBars` and cached ten minutes. Lines only draw when inside the visible price range; S or R is decided against the last price; bigger timeframes get label priority.
+- **`Levels`** (removed in v49; see below): swing highs and lows (three bars each side) over the last 400 bars, grouped when within 0.6 ATR (or 0.15% of price), kept when touched twice or more, strongest four. "Levels" chip picks the sources (`fcLv` bitmask): this chart, 15m, 1h, Daily, Weekly, each in its own color; borrowed timeframes are fetched with `fetchBars` and cached ten minutes. Lines only draw when inside the visible price range; S or R is decided against the last price; bigger timeframes get label priority.
 - **Checks:** `tools/rating-check/TRating` (needs a MarketData stub with `Series`, `intraday()` and `BAR_LABELS`). The chart preview tool can draw the strip and lines by setting the new State fields.
 - **Not checked on a phone:** the live fetches (2m bars in particular) and the dialogs. Owner was told a watchlist scanner ranked by rating, and rating alerts, could come next.
 
@@ -439,6 +439,13 @@ player name and uninstall.
   - `TaQuiz.draw(Pen, Q, w, h, d)` draws the chart through `FullChart.Pen`: candles, dashed lines with letters, and a shaded box over the candles to look at.
 - **Screen:** topic row, running score, picture, question, four answers; after answering it marks right and wrong, explains why, and shows Next. Stats `taTotal`, `taRight`, `taStreak`. Pays 1 KP per 5 right answers, up to 10 a day (`taBank`, `taKp`, `taKpDay`).
 - **Checks:** `tools/quiz-check/TQuiz` confirms 20,000 questions are well formed, every drawn pattern has the shape its name promises, and the keyed answer on each picture type is right. Pass a file name to get a sheet of sample pictures.
+
+### v49: typed-in lines, ticker box and watchlist menu on the full chart (owner feedback on v47)
+- Owner disliked the automatic support / resistance lines and prefers to place his own. **`Levels.java` is gone**, along with its chip, fetches and drawing. Don't bring auto-levels back unasked.
+- **Your lines:** "Lines" chip opens two price boxes. Saved per ticker and timeframe (`fcLines_<SYMBOL>_<bar label>` = `p1;p2`), or one pair for every timeframe when the box is ticked (`fcLinesAll_<SYMBOL>` = 1, stored under `..._all`). `State.userLines` holds them; `FullChart.draw` draws each as a solid line with a tag on the price axis, mint and marked S when under the last price, rose and marked R when over it. A line outside the visible range shows as a small arrow note at the top or bottom edge. Free: not behind the skill tree.
+- **Changing ticker without leaving:** tap the title or the "Ticker" chip to type one (`typeTicker()`), or the "Watchlist" chip for a drop-down of `marketWatch` (`pickWatch()`). `switchTo()` cleans the input with `MarketData.clean`, reloads bars, lines and ratings, and goes back to the previous ticker with a message if the new one can't be loaded (`prevSymbol`).
+- `m_rating` is renamed "Setup rating" and now only gates the rating.
+- A mistake to learn from: a cut-between-two-markers patch removed fields and two methods that sat between the markers. It was caught by the whole-app `javac` pass (missing non-Android symbols) and restored from git. Check what lies between markers before cutting.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

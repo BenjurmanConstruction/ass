@@ -40,16 +40,13 @@ public class FullChartActivity extends Activity {
     private ChartView chart;
     private TextView title, status;
     private final TextView[] barChips = new TextView[MarketData.BAR_LABELS.length];
-    private TextView extChip, typeChip, indChip, rateChip, levChip;
-    /** Setup rating and levels come with the "m_rating" unlock in the skill tree. */
+    private TextView extChip, typeChip, indChip, rateChip, linesChip;
+    /** The setup rating comes with the "m_rating" unlock in the skill tree. */
     private boolean unlocked;
+    /** The ticker to go back to if the one just typed in can't be loaded. */
+    private String prevSymbol;
     private Rating.Result[] rates;
     private int rateToken;
-    /** Which timeframes lend their levels to the chart: one bit per Levels.NAMES entry. */
-    private int levelMask;
-    private final java.util.List<java.util.List<Levels.Level>> tfLevels = new java.util.ArrayList<>();
-    private final long[] tfLevelsAt = new long[Levels.NAMES.length];
-    private final boolean[] tfLevelsBusy = new boolean[Levels.NAMES.length];
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int loadToken;
     private boolean paused;
@@ -72,10 +69,9 @@ public class FullChartActivity extends Activity {
         st.ind = Prefs.getInt(this, "fcInd", FullChart.VOL | FullChart.VWAP);
         st.ext = Prefs.getInt(this, "fcExt", 1) == 1;
         st.topPad = 46 * d;
-        for (int i = 0; i < Levels.NAMES.length; i++) tfLevels.add(null);
         unlocked = Tree.owned(this, "m_rating");
         st.showRate = unlocked && Prefs.getInt(this, "fcRate", 1) == 1;
-        levelMask = unlocked ? Prefs.getInt(this, "fcLv", 1) : 0;
+        loadLines();
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(FullChart.BG);
@@ -128,12 +124,34 @@ public class FullChartActivity extends Activity {
         title.setSingleLine(true);
         title.setPadding((int) (4 * d), 0, (int) (10 * d), 0);
         title.setText(symbol);
+        title.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                typeTicker();
+            }
+        });
         bar.addView(title);
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         chips.setGravity(Gravity.CENTER_VERTICAL);
+        TextView find = chip("Ticker \u270e", false);
+        find.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                typeTicker();
+            }
+        });
+        chips.addView(find);
+        TextView watch = chip("Watchlist \u25be", false);
+        watch.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickWatch();
+            }
+        });
+        chips.addView(watch);
         for (int i = 0; i < barChips.length; i++) {
             final int k = i;
             barChips[i] = chip(MarketData.BAR_LABELS[i], false);
@@ -143,6 +161,7 @@ public class FullChartActivity extends Activity {
                     if (st.bar == k) return;
                     st.bar = k;
                     Prefs.putInt(FullChartActivity.this, "fcBar", k);
+                    loadLines();
                     paintChips();
                     load(true);
                 }
@@ -189,15 +208,14 @@ public class FullChartActivity extends Activity {
             }
         });
         chips.addView(rateChip);
-        levChip = chip("Levels \u25be", false);
-        levChip.setOnClickListener(new View.OnClickListener() {
+        linesChip = chip("Lines", false);
+        linesChip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (unlocked) pickLevels();
-                else locked();
+                editLines();
             }
         });
-        chips.addView(levChip);
+        chips.addView(linesChip);
         hs.addView(chips);
         bar.addView(hs, new LinearLayout.LayoutParams(0, -1, 1));
         return bar;
@@ -245,19 +263,20 @@ public class FullChartActivity extends Activity {
             rateChip.setTextColor(sc >= 25 ? FullChart.UP : sc <= -25 ? FullChart.DOWN
                     : 0xFFC9D1D9);
         }
-        int lv = Integer.bitCount(levelMask);
-        levChip.setText(!unlocked ? "Levels \uD83D\uDD12"
-                : lv == 0 ? "Levels \u25be" : "Levels (" + lv + ") \u25be");
-        paintChip(levChip, false);
+        int lines = 0;
+        if (st.userLines != null) {
+            for (double v : st.userLines) if (!Double.isNaN(v)) lines++;
+        }
+        linesChip.setText(lines == 0 ? "Lines" : "Lines (" + lines + ")");
+        paintChip(linesChip, false);
     }
 
     // ------------------------------------------------------------------ rating and levels
 
     private void locked() {
         new AlertDialog.Builder(this).setTitle("Locked")
-                .setMessage("The setup rating and the support and resistance levels come "
-                        + "with \"Setup rating and levels\" on the Market branch of the "
-                        + "skill tree.")
+                .setMessage("The setup rating comes with \"Setup rating\" on the Market "
+                        + "branch of the skill tree.")
                 .setPositiveButton("Open skill tree", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dlg, int which) {
@@ -352,77 +371,184 @@ public class FullChartActivity extends Activity {
                         }).show();
     }
 
-    private void pickLevels() {
-        final boolean[] on = new boolean[Levels.NAMES.length];
-        for (int i = 0; i < on.length; i++) on[i] = (levelMask & (1 << i)) != 0;
-        new AlertDialog.Builder(this).setTitle("Support and resistance from")
-                .setMultiChoiceItems(Levels.NAMES, on,
-                        new DialogInterface.OnMultiChoiceClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dlg, int which, boolean checked) {
-                                if (checked) levelMask |= 1 << which;
-                                else levelMask &= ~(1 << which);
-                                Prefs.putInt(FullChartActivity.this, "fcLv", levelMask);
-                                paintChips();
-                                rebuildLevels();
-                                loadLevels();
-                            }
-                        }).setPositiveButton("Done", null).show();
+    // ------------------------------------------------------------------ your own lines
+
+    /** Where this ticker's lines are kept: one pair per timeframe, or one pair for all. */
+    private String linesKey() {
+        boolean all = "1".equals(Prefs.getString(this, "fcLinesAll_" + symbol));
+        return "fcLines_" + symbol + "_" + (all ? "all" : MarketData.BAR_LABELS[st.bar]);
     }
 
-    /** Puts together the lines to draw from this chart's bars and the borrowed timeframes. */
-    private void rebuildLevels() {
-        java.util.List<Levels.Level> all = new java.util.ArrayList<>();
-        boolean own = (levelMask & 1) != 0;
-        if (own && st.n() >= 30) {
-            for (Levels.Level l : Levels.tag(Levels.find(st.s, 4), 0)) {
-                l.tf = MarketData.BAR_LABELS[st.bar];
-                all.add(l);
-            }
+    private static double parsePrice(String raw) {
+        try {
+            double v = Double.parseDouble(raw.trim().replace(",", "").replace("$", ""));
+            return v > 0 && !Double.isInfinite(v) ? v : Double.NaN;
+        } catch (Exception e) {
+            return Double.NaN;
         }
-        for (int k = 1; k < Levels.NAMES.length; k++) {
-            if ((levelMask & (1 << k)) == 0) continue;
-            // No need to draw a timeframe twice when the chart is already showing it.
-            if (own && Levels.BARS[k] == st.bar) continue;
-            if (tfLevels.get(k) != null) all.addAll(tfLevels.get(k));
+    }
+
+    /** Reads the saved lines for this ticker and timeframe into the chart. */
+    private void loadLines() {
+        double[] out = {Double.NaN, Double.NaN};
+        String raw = Prefs.getString(this, linesKey());
+        if (raw != null) {
+            String[] parts = raw.split(";", -1);
+            for (int i = 0; i < 2 && i < parts.length; i++) out[i] = parsePrice(parts[i]);
         }
-        java.util.Collections.sort(all, new java.util.Comparator<Levels.Level>() {
+        st.userLines = out;
+        if (chart != null) chart.invalidate();
+    }
+
+    private android.widget.EditText priceBox(String hint, double value) {
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setSingleLine(true);
+        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setHint(hint);
+        if (!Double.isNaN(value)) {
+            e.setText(FullChart.price(value).replace(",", ""));
+        }
+        return e;
+    }
+
+    /** Two boxes to type prices into; they are drawn as lines and remembered. */
+    private void editLines() {
+        final String tf = MarketData.BAR_LABELS[st.bar];
+        final android.widget.EditText a = priceBox("Line 1 price", st.userLines[0]);
+        final android.widget.EditText b = priceBox("Line 2 price", st.userLines[1]);
+        final android.widget.CheckBox everywhere = new android.widget.CheckBox(this);
+        everywhere.setText("Use the same lines on every timeframe for " + symbol);
+        everywhere.setChecked("1".equals(Prefs.getString(this, "fcLinesAll_" + symbol)));
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * d);
+        wrap.setPadding(pad, (int) (8 * d), pad, 0);
+        TextView help = new TextView(this);
+        help.setTextSize(13);
+        help.setText("Type one or two prices. A line under the current price is marked S, "
+                + "one over it R. Leave a box empty for no line."
+                + (st.n() >= 2 ? "\nLast price: " + FullChart.price(st.s.values[st.n() - 1]) : ""));
+        wrap.addView(help);
+        wrap.addView(a, new LinearLayout.LayoutParams(-1, -2));
+        wrap.addView(b, new LinearLayout.LayoutParams(-1, -2));
+        wrap.addView(everywhere);
+        new AlertDialog.Builder(this).setTitle("Your lines: " + symbol + " " + tf)
+                .setView(wrap)
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dlg, int which) {
+                        Prefs.putString(FullChartActivity.this, "fcLinesAll_" + symbol,
+                                everywhere.isChecked() ? "1" : "0");
+                        double p1 = parsePrice(a.getText().toString());
+                        double p2 = parsePrice(b.getText().toString());
+                        Prefs.putString(FullChartActivity.this, linesKey(),
+                                (Double.isNaN(p1) ? "" : String.valueOf(p1)) + ";"
+                                        + (Double.isNaN(p2) ? "" : String.valueOf(p2)));
+                        loadLines();
+                        paintChips();
+                        hideBars();
+                    }
+                })
+                .setNeutralButton("Clear both", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dlg, int which) {
+                        Prefs.putString(FullChartActivity.this, linesKey(), ";");
+                        loadLines();
+                        paintChips();
+                        hideBars();
+                    }
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    // ------------------------------------------------------------------ changing ticker
+
+    /** Swaps the chart to another ticker without leaving the screen. */
+    private void switchTo(String raw) {
+        String t = MarketData.clean(raw == null ? "" : raw);
+        hideBars();
+        if (t == null) {
+            status("That doesn't look like a ticker symbol.", 2500);
+            return;
+        }
+        if (t.equals(symbol)) return;
+        prevSymbol = symbol;
+        symbol = t;
+        name = t;
+        rates = null;
+        st.rates = null;
+        rateToken++;
+        title.setTextColor(0xFFFFFFFF);
+        title.setText(symbol);
+        loadLines();
+        paintChips();
+        load(true);
+        loadRatings();
+    }
+
+    /** A box to type any ticker into, with your watchlist under it to tap. */
+    private void typeTicker() {
+        final android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint("AAPL, SPY, BTC-USD ...");
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * d);
+        wrap.setPadding(pad, (int) (8 * d), pad, 0);
+        wrap.addView(input, new LinearLayout.LayoutParams(-1, -2));
+        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle("Go to a ticker")
+                .setView(wrap)
+                .setPositiveButton("Go", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface di, int which) {
+                        switchTo(input.getText().toString());
+                    }
+                })
+                .setNeutralButton("Watchlist", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface di, int which) {
+                        pickWatch();
+                    }
+                })
+                .setNegativeButton("Cancel", null).create();
+        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
-            public int compare(Levels.Level a, Levels.Level b) {
-                return Double.compare(a.price, b.price);
+            public boolean onEditorAction(TextView v, int action, android.view.KeyEvent e) {
+                dlg.dismiss();
+                switchTo(input.getText().toString());
+                return true;
             }
         });
-        st.levels = all.isEmpty() ? null : all;
-        chart.invalidate();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        dlg.show();
+        input.requestFocus();
     }
 
-    /** Fetches the borrowed timeframes' bars when they are missing or ten minutes old. */
-    private void loadLevels() {
-        if (!unlocked || MarketData.netOff) return;
-        long now = System.currentTimeMillis();
-        for (int k = 1; k < Levels.NAMES.length; k++) {
-            if ((levelMask & (1 << k)) == 0 || tfLevelsBusy[k]) continue;
-            if (tfLevels.get(k) != null && now - tfLevelsAt[k] < 600000) continue;
-            final int which = k;
-            tfLevelsBusy[k] = true;
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    final java.util.List<Levels.Level> found = Levels.tag(Levels.find(
-                            MarketData.fetchBars(symbol, Levels.BARS[which], false), 4), which);
-                    handler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            tfLevelsBusy[which] = false;
-                            if (isFinishing()) return;
-                            tfLevels.set(which, found);
-                            tfLevelsAt[which] = System.currentTimeMillis();
-                            rebuildLevels();
-                        }
-                    });
-                }
-            }).start();
+    /** Your watchlist as a drop-down: tap one to chart it. */
+    private void pickWatch() {
+        final java.util.List<String> list = MarketData.list(this, "marketWatch", "");
+        if (list.isEmpty()) {
+            status("Your watchlist is empty. Add tickers on the Market screen.", 3000);
+            return;
         }
+        final String[] items = list.toArray(new String[0]);
+        int at = list.indexOf(symbol);
+        new AlertDialog.Builder(this).setTitle("Watchlist")
+                .setSingleChoiceItems(items, at, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dlg, int which) {
+                        dlg.dismiss();
+                        switchTo(items[which]);
+                    }
+                }).setNegativeButton("Cancel", null).show();
     }
 
     private void pickType() {
@@ -496,10 +622,24 @@ public class FullChartActivity extends Activity {
 
     private void got(MarketData.Series s, boolean fresh) {
         if (!s.ok() || s.open.length != s.values.length) {
-            if (st.n() < 2) status("Couldn't load " + symbol + ". " + s.error, 0);
+            if (prevSymbol != null) {
+                // A ticker just typed in didn't load: go back to the one before it.
+                String bad = symbol;
+                symbol = prevSymbol;
+                name = symbol;
+                prevSymbol = null;
+                loadLines();
+                paintChips();
+                if (st.n() >= 2) paintTitle();
+                status("Couldn't load " + bad + ". Still showing " + symbol + ".", 3500);
+                loadRatings();
+            } else if (st.n() < 2) {
+                status("Couldn't load " + symbol + ". " + s.error, 0);
+            }
             scheduleRefresh();
             return;
         }
+        prevSymbol = null;
         int oldN = st.n();
         boolean following = oldN == 0 || st.end >= oldN - 1;
         st.s = s;
@@ -513,8 +653,7 @@ public class FullChartActivity extends Activity {
         st.clamp();
         status.setVisibility(View.GONE);
         paintTitle();
-        rebuildLevels();
-        loadLevels();
+        chart.invalidate();
         scheduleRefresh();
     }
 
@@ -554,7 +693,6 @@ public class FullChartActivity extends Activity {
             // Just bought in the skill tree: switch everything on.
             unlocked = true;
             st.showRate = Prefs.getInt(this, "fcRate", 1) == 1;
-            levelMask = Prefs.getInt(this, "fcLv", 1);
             paintChips();
         }
         if (st.n() >= 2) {

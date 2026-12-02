@@ -176,10 +176,9 @@ final class Tree {
                     "Test yourself on support and resistance, trends, breakouts and "
                             + "candlestick patterns, with charts to read. Earns Knowledge "
                             + "Points.", 15, 1, null, null),
-            new Node("m_rating", 1, PERK, "Setup rating and levels",
+            new Node("m_rating", 1, PERK, "Setup rating",
                     "On the full-screen chart: a bullish-to-bearish score for 1m, 2m, 5m, "
-                            + "15m, 1h and daily, with the reasons, plus support and "
-                            + "resistance lines from any timeframe.", 30, 2, null, null),
+                            + "15m, 1h and daily, with the reasons.", 30, 2, null, null),
 
             // ----- Wealth -----
             new Node("w_rate", 2, PERK, "Better exchange rate",

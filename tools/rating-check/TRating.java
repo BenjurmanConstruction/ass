@@ -1,12 +1,10 @@
 package app.easywake;
 
-import java.util.List;
 import java.util.Random;
 
 /**
- * Off-phone checks for the setup rating and the support / resistance finder. Compile
- * with Rating.java, Levels.java, FullChart.java and a MarketData stub that has Series,
- * intraday() and BAR_LABELS.
+ * Off-phone checks for the setup rating. Compile with Rating.java, FullChart.java and a
+ * MarketData stub that has Series, intraday() and BAR_LABELS.
  */
 public class TRating {
     static int fails;
@@ -121,31 +119,6 @@ public class TRating {
                 && Rating.overallScore(mix) == 70);
         check("nothing loaded yet", Rating.overall(new Rating.Result[Rating.TF.length])
                 .equals("No rating yet"));
-
-        // ---- levels: a chart that bounces between a floor near 100 and a ceiling near 110
-        MarketData.Series box = make(400, 0, 0.05, 5, true);
-        for (int i = 0; i < 400; i++) {
-            double mid = 105 + 5 * Math.sin(i / 14.0);
-            double jig = (box.values[i] - 100) * 0.3;
-            box.values[i] = mid + jig; box.open[i] = mid + jig; box.hi[i] = mid + jig + 0.15;
-            box.lo[i] = mid + jig - 0.15;
-        }
-        box.last = box.values[399];
-        List<Levels.Level> lv = Levels.find(box, 6);
-        boolean floor = false, ceiling = false, sorted = true, twice = true;
-        for (int i = 0; i < lv.size(); i++) {
-            Levels.Level l = lv.get(i);
-            System.out.printf("      level %.2f touched %d times%n", l.price, l.touches);
-            if (Math.abs(l.price - 100) < 1.2 && l.touches >= 3) floor = true;
-            if (Math.abs(l.price - 110) < 1.2 && l.touches >= 3) ceiling = true;
-            if (i > 0 && l.price < lv.get(i - 1).price) sorted = false;
-            twice &= l.touches >= 2;
-        }
-        check("finds the floor near 100", floor);
-        check("finds the ceiling near 110", ceiling);
-        check("levels come back lowest first, each touched at least twice", sorted && twice && lv.size() <= 6);
-        check("too few bars gives no levels", Levels.find(make(20, 0, 0.05, 6, true), 6).isEmpty());
-        check("tagging names the timeframe", Levels.tag(lv, 3).get(0).tf.equals("Daily"));
 
         System.out.println(fails == 0 ? "\nALL PASSED" : "\n" + fails + " FAILED");
         if (fails > 0) System.exit(1);

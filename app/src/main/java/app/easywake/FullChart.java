@@ -39,6 +39,8 @@ final class FullChart {
 
     static final int BG = 0xFF0D1117, GRID = 0xFF1C222B, AXIS_TEXT = 0xFF8B949E,
             UP = 0xFF22C55E, DOWN = 0xFFEF4444, EXT_SHADE = 0xFF141A22;
+    /** Your own lines: one color under the price (support), another over it (resistance). */
+    static final int C_SUPPORT = 0xFF34D399, C_RESIST = 0xFFFB7185;
 
     /** Everything the drawing needs. */
     static final class State {
@@ -60,8 +62,8 @@ final class FullChart {
         /** The setup rating strip under the legend: one result per Rating.TF once loaded. */
         boolean showRate;
         Rating.Result[] rates;
-        /** Support and resistance lines to draw, lowest price first, or null. */
-        java.util.List<Levels.Level> levels;
+        /** Prices of the lines you typed in for this ticker (NaN for an empty slot), or null. */
+        double[] userLines;
 
         int n() {
             return s == null ? 0 : s.values.length;
@@ -341,33 +343,29 @@ final class FullChart {
                     bits[k] == VWAP ? 1.8f * d : 1.4f * d, cols[k], bits[k] == VWAP);
         }
 
-        // Support and resistance: a line across, labeled with where it came from.
-        if (st.levels != null) {
+        // Your own lines: S if under the latest price, R if over it. One that is off the
+        // screen is noted at the top or bottom edge, so you know which way it lies.
+        if (st.userLines != null) {
             double now = s.values[n - 1];
-            for (Levels.Level l : st.levels) {
-                if (l.price <= fMin || l.price >= fMax) continue;
-                float y = py(l.price, fMax, fMin, pTop, ph);
-                p.line(0, y, xr, y, (l.rank >= 3 ? 1.8f : 1.3f) * d,
-                        (l.color & 0x00FFFFFF) | 0xB0000000);
-            }
-            // Labels go on bigger timeframes first; one that would sit on another is left off.
-            float[] used = new float[st.levels.size()];
-            int usedN = 0;
-            for (int rank = Levels.NAMES.length - 1; rank >= 0; rank--) {
-                for (Levels.Level l : st.levels) {
-                    if (l.rank != rank || l.price <= fMin || l.price >= fMax) continue;
-                    float y = py(l.price, fMax, fMin, pTop, ph);
-                    boolean clear = y - 16 * d >= pTop;
-                    for (int k = 0; k < usedN && clear; k++) {
-                        if (Math.abs(y - used[k]) < 14 * d) clear = false;
-                    }
-                    if (!clear) continue;
-                    String txt = l.tf + (l.price > now ? "  R " : "  S ") + price(l.price)
-                            + "  \u00d7" + l.touches;
-                    float tw = p.textWidth(txt, 10 * d, true);
-                    p.rect(5 * d, y - 15 * d, 11 * d + tw, y - 2 * d, 0xD00D1117);
-                    p.text(txt, 8 * d, y - 5 * d, 10 * d, l.color, 0, true);
-                    used[usedN++] = y;
+            float upY = pTop + 12 * d, downY = pBot - 5 * d;
+            for (double lv : st.userLines) {
+                if (Double.isNaN(lv)) continue;
+                boolean res = lv > now;
+                int col = res ? C_RESIST : C_SUPPORT;
+                String name = (res ? "R " : "S ") + price(lv);
+                if (lv >= fMax) {
+                    p.text("\u25b2 " + name, xr - 8 * d, upY, 10.5f * d, col, 2, true);
+                    upY += 14 * d;
+                } else if (lv <= fMin) {
+                    p.text("\u25bc " + name, xr - 8 * d, downY, 10.5f * d, col, 2, true);
+                    downY -= 14 * d;
+                } else {
+                    float y = py(lv, fMax, fMin, pTop, ph);
+                    p.line(0, y, xr, y, 1.6f * d, col);
+                    float tw = p.textWidth(name, 10.5f * d, true);
+                    p.rect(5 * d, y - 16 * d, 11 * d + tw, y - 2 * d, 0xD00D1117);
+                    p.text(name, 8 * d, y - 5 * d, 10.5f * d, col, 0, true);
+                    tag(p, price(lv), w - axisW, y, axisW, d, col, 0xFF0D1117);
                 }
             }
         }

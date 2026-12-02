@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v46**.
+- Latest release: **v47**.
 
 ## Standing rules
 
@@ -421,6 +421,15 @@ player name and uninstall.
 - **Landing:** `land()` hands off to `detonate()`: every stone whose center is within `EMBER_REACH2` (5, about 2.2 cells) is marked in `blastMask`, scores 10 × level each, and pays a tenth of that in coupons. It reuses the clear hold (`clearing` with `blast` true); `melt()` draws a gold burst and melts the marked stones outward from the middle; `finishClear()` just empties those cells. **Nothing above the hole falls.** Callout: MELTDOWN, stones, coupons.
 - `COLORS` has an eighth entry for the ember; `SHAPES` and `BOX` still have seven, so anything indexing them must skip `EMBER`. `Sfx.BOOM` plays quietly with `Sfx.ZAP`.
 - Checked off the phone: earning, NEXT, reach, payout, empty-board ember, pause mid-blast, and that the bag never deals an ember.
+
+### v47: setup rating and support / resistance on the full chart
+- **Unlock:** new PERK node `m_rating` ("Setup rating and levels", Market branch, 30 KP, level 2). Without it the two new chips show a lock and open the skill tree.
+- **`Rating`** (no Android): `rate(Series, intraday)` scores a chart from −100 to +100 with reasons. Points: price vs MA20 (12) and MA50 (12), MA20 vs MA50 (8), MA20 slope against ATR (8), RSI 14 (15, tapering past 70 / 30), MACD above signal (10) and histogram direction (8), price vs VWAP on intraday (15), volume ≥ 1.3× normal behind the last five bars (12). The score is points earned over points possible, so charts with no volume or VWAP still rate. Flipping a chart upside down flips the score exactly. Labels at ±25 and ±60. `overall()` puts the short timeframes (first four) against the long ones in one line.
+- **Timeframes:** `Rating.TF` = 1m, 2m, 5m, 15m, 1h, D, fetched one after another with the new `MarketData.fetchInterval(symbol, interval, range)` (regular hours only), refreshed every two minutes while the chart is open.
+- **On the chart:** a third legend line with each timeframe's score (`State.showRate`, `State.rates`; `FullChart.priceTop()` moves the price panel down 18dp for it and the activity's `priceAt()` uses the same). The "Rating" chip shows the average and opens the full breakdown; the dialog can hide the strip (`fcRate`).
+- **`Levels`** (no Android): swing highs and lows (three bars each side) over the last 400 bars, grouped when within 0.6 ATR (or 0.15% of price), kept when touched twice or more, strongest four. "Levels" chip picks the sources (`fcLv` bitmask): this chart, 15m, 1h, Daily, Weekly, each in its own color; borrowed timeframes are fetched with `fetchBars` and cached ten minutes. Lines only draw when inside the visible price range; S or R is decided against the last price; bigger timeframes get label priority.
+- **Checks:** `tools/rating-check/TRating` (needs a MarketData stub with `Series`, `intraday()` and `BAR_LABELS`). The chart preview tool can draw the strip and lines by setting the new State fields.
+- **Not checked on a phone:** the live fetches (2m bars in particular) and the dialogs. Owner was told a watchlist scanner ranked by rating, and rating alerts, could come next.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

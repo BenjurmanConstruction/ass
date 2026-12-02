@@ -172,6 +172,10 @@ final class Tree {
             new Node("m_alerts", 1, FEATURE, "Price alerts",
                     "A notification when a ticker reaches the price you set.", 40, 3, null,
                     null),
+            new Node("m_rating", 1, PERK, "Setup rating and levels",
+                    "On the full-screen chart: a bullish-to-bearish score for 1m, 2m, 5m, "
+                            + "15m, 1h and daily, with the reasons, plus support and "
+                            + "resistance lines from any timeframe.", 30, 2, null, null),
 
             // ----- Wealth -----
             new Node("w_rate", 2, PERK, "Better exchange rate",

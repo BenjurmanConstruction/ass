@@ -257,6 +257,15 @@ final class MarketData {
         return fetchQuery(new Sym(symbol, symbol, null), q, extended && intraday(bar), true);
     }
 
+    /**
+     * Regular-hours bars at any interval the source offers (like "2m" over "5d"), for
+     * the setup rating, which reads more timeframes than the chart has buttons for.
+     */
+    static Series fetchInterval(String symbol, String interval, String range) {
+        return fetchQuery(new Sym(symbol, symbol, null),
+                "range=" + range + "&interval=" + interval, false, true);
+    }
+
     private static Series fetchYahoo(Sym sym, int r, boolean extended) {
         return fetchQuery(sym, RANGE_Q[r], extended, r == 0);
     }

@@ -57,6 +57,11 @@ final class FullChart {
         double dayPrev = Double.NaN;
         /** Space at the top for the buttons (px). */
         float topPad;
+        /** The setup rating strip under the legend: one result per Rating.TF once loaded. */
+        boolean showRate;
+        Rating.Result[] rates;
+        /** Support and resistance lines to draw, lowest price first, or null. */
+        java.util.List<Levels.Level> levels;
 
         int n() {
             return s == null ? 0 : s.values.length;
@@ -181,6 +186,11 @@ final class FullChart {
 
     // ------------------------------------------------------------------ drawing
 
+    /** Where the price panel starts: below the buttons, the legend and the rating strip. */
+    static float priceTop(State st, float d) {
+        return st.topPad + (st.showRate ? 58 : 40) * d;
+    }
+
     /** Draws the whole chart into w x h pixels; d is pixels per dp. */
     static void draw(Pen p, State st, float w, float h, float d) {
         p.rect(0, 0, w, h, BG);
@@ -190,7 +200,7 @@ final class FullChart {
         boolean showVol = (st.ind & VOL) != 0;
         float axisW = 62 * d, timeH = 20 * d, rightPad = 4 * d;
         float xr = w - axisW;
-        float pTop = st.topPad + 40 * d;
+        float pTop = priceTop(st, d);
         float volH = showVol ? (h - pTop - timeH) * 0.18f : 0;
         float pBot = h - timeH - volH - (showVol ? 6 * d : 4 * d);
         float vTop = pBot + 6 * d, vBot = h - timeH;
@@ -331,6 +341,37 @@ final class FullChart {
                     bits[k] == VWAP ? 1.8f * d : 1.4f * d, cols[k], bits[k] == VWAP);
         }
 
+        // Support and resistance: a line across, labeled with where it came from.
+        if (st.levels != null) {
+            double now = s.values[n - 1];
+            for (Levels.Level l : st.levels) {
+                if (l.price <= fMin || l.price >= fMax) continue;
+                float y = py(l.price, fMax, fMin, pTop, ph);
+                p.line(0, y, xr, y, (l.rank >= 3 ? 1.8f : 1.3f) * d,
+                        (l.color & 0x00FFFFFF) | 0xB0000000);
+            }
+            // Labels go on bigger timeframes first; one that would sit on another is left off.
+            float[] used = new float[st.levels.size()];
+            int usedN = 0;
+            for (int rank = Levels.NAMES.length - 1; rank >= 0; rank--) {
+                for (Levels.Level l : st.levels) {
+                    if (l.rank != rank || l.price <= fMin || l.price >= fMax) continue;
+                    float y = py(l.price, fMax, fMin, pTop, ph);
+                    boolean clear = y - 16 * d >= pTop;
+                    for (int k = 0; k < usedN && clear; k++) {
+                        if (Math.abs(y - used[k]) < 14 * d) clear = false;
+                    }
+                    if (!clear) continue;
+                    String txt = l.tf + (l.price > now ? "  R " : "  S ") + price(l.price)
+                            + "  \u00d7" + l.touches;
+                    float tw = p.textWidth(txt, 10 * d, true);
+                    p.rect(5 * d, y - 15 * d, 11 * d + tw, y - 2 * d, 0xD00D1117);
+                    p.text(txt, 8 * d, y - 5 * d, 10 * d, l.color, 0, true);
+                    used[usedN++] = y;
+                }
+            }
+        }
+
         // Last price: a dotted line across and a tag on the axis.
         double last = s.values[n - 1];
         boolean lastUp = s.values[n - 1] >= s.open[n - 1];
@@ -396,8 +437,28 @@ final class FullChart {
             // On a narrow screen it drops below the averages instead of sitting on the prices.
             float lw = p.textWidth(lbl, 10 * d, true);
             boolean room = lineEnd + lw + 20 * d < xr - 8 * d;
-            p.text(lbl, room ? xr - 8 * d : 8 * d, room ? ly2 : ly3 + 15 * d, 10 * d,
+            p.text(lbl, room ? xr - 8 * d : 8 * d,
+                    room ? ly2 : ly3 + (st.showRate ? 31 : 15) * d, 10 * d,
                     0xFFFFC857, room ? 2 : 0, true);
+        }
+
+        // The setup rating: one score per timeframe, green for bullish, red for bearish.
+        if (st.showRate) {
+            float sx = 8 * d, sy = st.topPad + 46 * d;
+            if (st.rates == null) {
+                p.text("Setup rating: loading...", sx, sy, 10 * d, AXIS_TEXT, 0, false);
+            } else {
+                for (int k = 0; k < Rating.TF.length && k < st.rates.length; k++) {
+                    Rating.Result r = st.rates[k];
+                    p.text(Rating.TF[k], sx, sy, 10 * d, AXIS_TEXT, 0, false);
+                    sx += p.textWidth(Rating.TF[k], 10 * d, false) + 3 * d;
+                    String v = r == null ? "..." : r.ok ? Rating.signed(r.score) : "n/a";
+                    int col = r == null || !r.ok ? AXIS_TEXT : r.score >= 25 ? UP
+                            : r.score <= -25 ? DOWN : 0xFFC9D1D9;
+                    p.text(v, sx, sy, 10 * d, col, 0, true);
+                    sx += p.textWidth(v, 10 * d, true) + 8 * d;
+                }
+            }
         }
     }
 

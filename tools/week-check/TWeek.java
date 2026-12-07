@@ -33,7 +33,7 @@ public class TWeek {
             int dow = Econ.cal(e.day).get(Calendar.DAY_OF_WEEK);
             if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) {
                 weekdays = false;
-                System.out.println("      weekend date " + e.day + " " + Econ.NAMES[e.type]);
+                System.out.println("      weekend date " + e.day + " " + e.name());
             }
         }
         check("all " + Econ.all().size() + " dates fall on weekdays", weekdays);
@@ -52,7 +52,9 @@ public class TWeek {
                 week.size() == 1 && week.get(0).type == Econ.JOBS);
         check("this week is a Big week", Econ.rating(Econ.level(week)).equals("Big week"));
         List<Econ.Ev> next = Econ.between(20261207, 20261211);
-        check("next week line", Econ.nextLine(next).equals("Next week: Fed decision Wed, CPI Thu."));
+        check("next week line, watched events included", Econ.nextLine(next).equals(
+                "Next week: Fed decision Wed, Broadcom Wed, Nvidia 10-Q Wed, CPI Thu, "
+                        + "Huang hearing Thu."));
         check("a week with only minutes is quiet",
                 Econ.rating(Econ.level(Econ.between(20261228, 20270101))).equals("Quiet week"));
         check("jobs at 7:30 AM Central", Econ.clock(Econ.at(week.get(0))).equals("7:30 AM"));
@@ -69,7 +71,15 @@ public class TWeek {
         long[] n3 = Econ.nextAlert(n2[0], true, true);
         check("then: Fed heads-up Wed noon",
                 n3[1] == 1 && n3[0] == at(2026, 12, 9, 12, 0).getTimeInMillis());
-        long[] n4 = Econ.nextAlert(n3[0], true, true);
+        long[] n3b = Econ.nextAlert(n3[0], true, true);
+        check("then: Broadcom heads-up Wed 2:05 PM",
+                n3b[1] == 1 && n3b[0] == at(2026, 12, 9, 14, 5).getTimeInMillis()
+                        && Econ.reminder(n3b[2])[0].startsWith("Broadcom at"));
+        long[] n3c = Econ.nextAlert(n3b[0], true, true);
+        check("then: Nvidia 10-Q heads-up Wed 3:30 PM",
+                n3c[1] == 1 && n3c[0] == at(2026, 12, 9, 15, 30).getTimeInMillis()
+                        && Econ.reminder(n3c[2])[1].startsWith("Goes well"));
+        long[] n4 = Econ.nextAlert(n3c[0], true, true);
         check("then: CPI heads-up Thu 6:30 AM",
                 n4[1] == 1 && n4[0] == at(2026, 12, 10, 6, 30).getTimeInMillis());
         check("Sunday only skips reports", Econ.nextAlert(now, true, false)[1] == 0);

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v54**.
+- Latest release: **v55**.
 
 ## Standing rules
 
@@ -526,6 +526,17 @@ player name and uninstall.
   a focus phase changes while the screen is shut (one alarm for whatever is next).
 - Not yet tried on a phone: the beeps, the notification, the number-picker dialogs.
 - To add a type: a constant and name in `Watches`, a face in `StopwatchView.onDraw`.
+
+### v55: watched company events in Week ahead (owner request)
+
+- `Econ.Ev` now carries its own name, time, level and "goes well / goes badly" text for one-off
+  events (`Econ.WATCH`, built by `Econ.watchList()`). Regular reports still use the arrays.
+  Use `e.name()`, `e.level()`, `e.etMinutes()`, `e.upText()`, `e.downText()`, never `NAMES[e.type]`.
+- Added for Dec 2026: Broadcom earnings (Dec 9, after close), Nvidia 10-Q extended deadline
+  (Dec 9, 5:30 PM ET cutoff), Huang before the House intelligence committee (Dec 10, time not
+  announced, shown at the open), Oracle earnings (Dec 14, expected, not confirmed), Micron
+  earnings (Dec 17). They get the 1-hour heads-up like other big events.
+- These go stale once past; replace the list when the owner names new things to watch.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

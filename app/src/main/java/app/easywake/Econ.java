@@ -92,6 +92,100 @@ final class Econ {
     static final class Ev {
         int day;
         int type;
+        // One-off events (WATCH) carry their own words, time and level.
+        String title, shortTitle, impactText, goodText, badText;
+        int minutes = -1, lvl;
+
+        String name() {
+            return title != null ? title : NAMES[type];
+        }
+
+        String shortName() {
+            return shortTitle != null ? shortTitle : SHORT[type];
+        }
+
+        String impact() {
+            return impactText != null ? impactText : IMPACT[type];
+        }
+
+        int level() {
+            return type == WATCH ? lvl : LEVEL[type];
+        }
+
+        int etMinutes() {
+            return minutes >= 0 ? minutes : ET_MINUTES[type];
+        }
+
+        /** What the up side looks like: the hawkish read for reports, "goes well" for one-offs. */
+        String upText() {
+            return goodText != null ? goodText : HAWK[type];
+        }
+
+        String downText() {
+            return badText != null ? badText : DOVE[type];
+        }
+    }
+
+    /** One-off market events (earnings, filings, hearings), not a regular report. */
+    static final int WATCH = 7;
+
+    private static Ev watch(int day, int etMinutes, int level, String title, String shortTitle,
+                            String good, String bad) {
+        Ev e = new Ev();
+        e.day = day;
+        e.type = WATCH;
+        e.minutes = etMinutes;
+        e.lvl = level;
+        e.title = title;
+        e.shortTitle = shortTitle;
+        e.impactText = level >= 3 ? "Very high" : level == 2 ? "High" : "Medium";
+        e.goodText = good;
+        e.badText = bad;
+        return e;
+    }
+
+    /**
+     * One-off events the owner asked to watch (Dec 2026). Dates and times are as reported
+     * at the time and can move; these go stale once they pass, which is fine.
+     */
+    static List<Ev> watchList() {
+        List<Ev> out = new ArrayList<>();
+        out.add(watch(20261209, 17 * 60 + 30, 3, "Nvidia quarterly report (10-Q) deadline",
+                "Nvidia 10-Q",
+                "Goes well: filed by today's extended deadline, with nothing worse than the "
+                        + "late notice already said. The biggest overhang starts to lift.",
+                "Goes badly: not filed, or it shows restated numbers or export penalties. "
+                        + "Expect another leg down, and a Nasdaq deficiency notice would "
+                        + "follow a missed deadline. (The filing can land any time before "
+                        + "the 5:30 PM New York cutoff.)"));
+        out.add(watch(20261209, 16 * 60 + 5, 3, "Broadcom earnings (after the close)",
+                "Broadcom",
+                "Goes well: it raises its AI revenue outlook for next year, meaning Google, "
+                        + "Meta and its other custom-chip buyers are still ordering. That "
+                        + "pushes back on the \"AI spending peaks in 2027\" fear and can "
+                        + "lift chips, Nvidia included.",
+                "Goes badly: a flat or lower AI outlook backs up the spending-slowdown "
+                        + "fear, and chip stocks likely fall further. Call at 5 PM New York "
+                        + "time."));
+        out.add(watch(20261210, 9 * 60 + 30, 2,
+                "Jensen Huang before the House intelligence committee", "Huang hearing",
+                "Goes well: no new allegations, and clear answers on export controls.",
+                "Goes badly: new revelations about shipments or his conduct, or lawmakers "
+                        + "pushing for penalties. The exact time hasn't been announced, so "
+                        + "this shows at the market open."));
+        out.add(watch(20261214, 16 * 60 + 5, 2, "Oracle earnings (date expected, not "
+                        + "confirmed)", "Oracle",
+                "Goes well: a growing backlog of AI contracts and steady spending plans, "
+                        + "easing worry about its debt.",
+                "Goes badly: cuts to its data center spending, or more credit stress. The "
+                        + "most stretched AI builder pulling back would feed the capex "
+                        + "fear."));
+        out.add(watch(20261217, 16 * 60 + 5, 2, "Micron earnings (after the close)", "Micron",
+                "Goes well: rising memory prices and strong AI demand comments, an early "
+                        + "sign chip orders are holding up.",
+                "Goes badly: memory prices slipping or orders being pushed out. Memory "
+                        + "orders are usually the first to be cut when demand slows."));
+        return out;
     }
 
     private static List<Ev> cache;
@@ -118,14 +212,15 @@ final class Econ {
         add(out, JOBS_DAYS, JOBS);
         add(out, BEA_DAYS, GDP);
         add(out, BEA_DAYS, PCE);
+        out.addAll(watchList());
         Collections.sort(out, new Comparator<Ev>() {
             @Override
             public int compare(Ev x, Ev y) {
                 if (x.day != y.day) return Integer.compare(x.day, y.day);
-                if (ET_MINUTES[x.type] != ET_MINUTES[y.type]) {
-                    return Integer.compare(ET_MINUTES[x.type], ET_MINUTES[y.type]);
+                if (x.etMinutes() != y.etMinutes()) {
+                    return Integer.compare(x.etMinutes(), y.etMinutes());
                 }
-                return Integer.compare(LEVEL[y.type], LEVEL[x.type]);
+                return Integer.compare(y.level(), x.level());
             }
         });
         cache = out;
@@ -168,7 +263,7 @@ final class Econ {
         Calendar c = Calendar.getInstance(TimeZone.getTimeZone("America/New_York"));
         c.clear();
         c.set(e.day / 10000, e.day / 100 % 100 - 1, e.day % 100,
-                ET_MINUTES[e.type] / 60, ET_MINUTES[e.type] % 60, 0);
+                e.etMinutes() / 60, e.etMinutes() % 60, 0);
         return c.getTimeInMillis();
     }
 
@@ -217,7 +312,7 @@ final class Econ {
 
     static int level(List<Ev> events) {
         int top = 0;
-        for (Ev e : events) top = Math.max(top, LEVEL[e.type]);
+        for (Ev e : events) top = Math.max(top, e.level());
         return top;
     }
 
@@ -231,9 +326,9 @@ final class Econ {
     static String names(List<Ev> events, int minLevel) {
         StringBuilder sb = new StringBuilder();
         for (Ev e : events) {
-            if (LEVEL[e.type] < minLevel) continue;
+            if (e.level() < minLevel) continue;
             if (sb.length() > 0) sb.append(", ");
-            sb.append(SHORT[e.type]).append(' ').append(dayShort(e.day));
+            sb.append(e.shortName()).append(' ').append(dayShort(e.day));
         }
         return sb.toString();
     }
@@ -254,7 +349,7 @@ final class Econ {
         for (Ev e : week) {
             if (sb.length() > 0) sb.append('\n');
             sb.append(dayShort(e.day)).append(' ').append(clock(at(e))).append("  ")
-                    .append(NAMES[e.type]);
+                    .append(e.name());
         }
         if (week.isEmpty()) sb.append("No major scheduled reports this week.");
         String after = nextLine(next);
@@ -272,14 +367,14 @@ final class Econ {
         StringBuilder title = new StringBuilder();
         for (int i = 0; i < due.size(); i++) {
             if (i > 0) title.append(i == due.size() - 1 ? " and " : ", ");
-            title.append(SHORT[due.get(i).type]);
+            title.append(due.get(i).shortName());
         }
         title.append(" at ").append(clock(release));
         StringBuilder sb = new StringBuilder();
         for (Ev e : due) {
             if (sb.length() > 0) sb.append("\n\n");
-            if (due.size() > 1) sb.append(SHORT[e.type]).append(": ");
-            sb.append(HAWK[e.type]).append('\n').append(DOVE[e.type]);
+            if (due.size() > 1) sb.append(e.shortName()).append(": ");
+            sb.append(e.upText()).append('\n').append(e.downText());
         }
         return new String[]{title.toString(), sb.toString()};
     }
@@ -289,8 +384,8 @@ final class Econ {
         StringBuilder sb = new StringBuilder();
         for (Ev e : on(ymd(now))) {
             if (sb.length() > 0) sb.append('\n');
-            sb.append("• ").append(clock(at(e))).append("  ").append(NAMES[e.type])
-                    .append(LEVEL[e.type] >= 2 ? " (market mover)" : "");
+            sb.append("• ").append(clock(at(e))).append("  ").append(e.name())
+                    .append(e.level() >= 2 ? " (market mover)" : "");
         }
         return sb.toString();
     }
@@ -321,7 +416,7 @@ final class Econ {
         }
         if (beforeReports) {
             for (Ev e : all()) {
-                if (LEVEL[e.type] < 2) continue;
+                if (e.level() < 2) continue;
                 long t = at(e) - HOUR;
                 if (t > now && t < best) {
                     best = t;

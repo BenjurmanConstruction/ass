@@ -148,8 +148,8 @@ public class WeekActivity extends Activity {
             Econ.Ev e = next.get(i);
             nextCard.addView(Ui.text(this, Econ.dayLong(e.day) + "  •  "
                     + Econ.clock(Econ.at(e)), 12, Ui.ACCENT), Ui.full(this, i == 0 ? 0 : 10));
-            nextCard.addView(Ui.text(this, Econ.NAMES[e.type] + "  •  Impact: "
-                    + Econ.IMPACT[e.type], 15, Ui.TEXT));
+            nextCard.addView(Ui.text(this, e.name() + "  •  Impact: "
+                    + e.impact(), 15, Ui.TEXT));
         }
         root.addView(nextCard, Ui.full(this, 10));
 
@@ -184,19 +184,19 @@ public class WeekActivity extends Activity {
 
     private View eventCard(Econ.Ev e, long nowMs) {
         LinearLayout c = card();
-        if (Econ.LEVEL[e.type] >= 3) {
+        if (e.level() >= 3) {
             android.graphics.drawable.GradientDrawable bg = Ui.card(this, 18);
             bg.setStroke(Ui.dp(this, 2), Ui.ACCENT);
             c.setBackground(bg);
         }
-        TextView name = Ui.text(this, Econ.NAMES[e.type], 17, Ui.TEXT);
+        TextView name = Ui.text(this, e.name(), 17, Ui.TEXT);
         name.setTypeface(Ui.medium());
         c.addView(name);
         long at = Econ.at(e);
         c.addView(Ui.text(this, Econ.clock(at) + (at <= nowMs ? "  •  released" : "")
-                + "  •  Impact: " + Econ.IMPACT[e.type], 13, Ui.ACCENT), Ui.full(this, 4));
-        c.addView(Ui.text(this, Econ.HAWK[e.type], 13, Ui.TEXT), Ui.full(this, 8));
-        c.addView(Ui.text(this, Econ.DOVE[e.type], 13, Ui.TEXT), Ui.full(this, 6));
+                + "  •  Impact: " + e.impact(), 13, Ui.ACCENT), Ui.full(this, 4));
+        c.addView(Ui.text(this, e.upText(), 13, Ui.TEXT), Ui.full(this, 8));
+        c.addView(Ui.text(this, e.downText(), 13, Ui.TEXT), Ui.full(this, 6));
         return c;
     }
 

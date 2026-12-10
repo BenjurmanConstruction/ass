@@ -139,6 +139,29 @@ public class TRating {
         check("second 4h bar closes with the day's last hour", four.values[1] == hourly.values[6]);
         check("no volume lost", Math.abs(vol - vol4) < 1e-6);
 
+        // ----- one chart on its own: extended-hours bars are left out
+        MarketData.Series day = make(390, 0.02, 0.05, 9, true);
+        MarketData.Series ext = new MarketData.Series();
+        int nn = 390 + 60;
+        ext.values = new double[nn]; ext.open = new double[nn]; ext.hi = new double[nn];
+        ext.lo = new double[nn]; ext.volume = new double[nn]; ext.times = new long[nn];
+        ext.gmtOffset = day.gmtOffset; ext.sesStart = 570; ext.sesEnd = 960;
+        for (int i = 0; i < nn; i++) {
+            int src = Math.min(389, i);
+            ext.values[i] = day.values[src] + (i >= 390 ? 50 : 0); ext.open[i] = day.open[src];
+            ext.hi[i] = day.hi[src] + (i >= 390 ? 50 : 0); ext.lo[i] = day.lo[src];
+            ext.volume[i] = day.volume[src];
+            ext.times[i] = i < 390 ? day.times[i] : day.times[389] + (i - 389) * 60000L;
+        }
+        ext.last = ext.values[nn - 1]; ext.prev = ext.values[0];
+        MarketData.Series reg = Rating.regularOnly(ext);
+        check("after-hours bars are dropped before rating (" + reg.values.length + " of " + nn + ")",
+                reg.values.length == 390 && reg.values[389] == day.values[389]);
+        check("and the score matches the regular-hours chart",
+                Rating.rate(reg, true).score == Rating.rate(day, true).score);
+        check("chart buttons map to rating timeframes", Rating.tfOf("30m") == 4
+                && Rating.tfOf("W") == 0 && Rating.tfOf("1h") == 3 && Rating.tfOf("M") == -1);
+
         // ----- reading from the top down
         Rating.Result[] mix = new Rating.Result[Rating.TF.length];
         for (int i = 0; i < mix.length; i++) {

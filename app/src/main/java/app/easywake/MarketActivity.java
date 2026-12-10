@@ -41,6 +41,12 @@ public class MarketActivity extends Activity {
         TextView change;
         TextView range;
         ChartView chart;
+        /** This card's own range (swipe its chart to change it), and the row that shows it. */
+        int r;
+        TextView[] tabs;
+        /** What was last loaded for each range, and when, so swiping back is instant. */
+        final MarketData.Series[] cache = new MarketData.Series[MarketData.RANGE_LABELS.length];
+        final long[] cacheAt = new long[MarketData.RANGE_LABELS.length];
     }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -104,6 +110,11 @@ public class MarketActivity extends Activity {
                     range = idx;
                     Prefs.putInt(MarketActivity.this, "marketRange", idx);
                     paintRanges();
+                    // The buttons up top set every card at once.
+                    for (Card c : cards) {
+                        c.r = idx;
+                        paintTabs(c);
+                    }
                     load();
                 }
             });
@@ -258,9 +269,10 @@ public class MarketActivity extends Activity {
         return row.view;
     }
 
-    private void addCard(final MarketData.Sym sym, boolean big, boolean removable) {
-        Card c = new Card();
+    private void addCard(final MarketData.Sym sym, boolean big, final boolean removable) {
+        final Card c = new Card();
         c.sym = sym;
+        c.r = range;
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -288,8 +300,33 @@ public class MarketActivity extends Activity {
         cp.topMargin = Ui.dp(this, 8);
         card.addView(c.chart, cp);
 
+        // The ranges, small, under the chart: swipe the chart or tap one.
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        c.tabs = new TextView[MarketData.RANGE_LABELS.length];
+        for (int i = 0; i < c.tabs.length; i++) {
+            final int idx = i;
+            TextView t = Ui.text(this, MarketData.RANGE_LABELS[i], 12, Ui.SUB);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(Ui.dp(this, 9), Ui.dp(this, 5), Ui.dp(this, 9), Ui.dp(this, 5));
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (idx != c.r) setRange(c, idx, idx > c.r ? 1 : -1);
+                }
+            });
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            tp.rightMargin = Ui.dp(this, 2);
+            tabRow.addView(t, tp);
+            c.tabs[i] = t;
+        }
+        card.addView(tabRow, Ui.full(this, 4));
+        paintTabs(c);
+
         c.range = Ui.text(this, "", 12, Ui.SUB);
-        card.addView(c.range, Ui.full(this, 6));
+        card.addView(c.range, Ui.full(this, 4));
 
         // Tap a card to open that chart on its own screen.
         card.setBackground(Ui.ripple(this, Ui.card(this, 22), 22));
@@ -301,9 +338,32 @@ public class MarketActivity extends Activity {
                         .putExtra("symbol", sym.symbol)
                         .putExtra("name", sym.name)
                         .putExtra("fred", sym.fred)
-                        .putExtra("range", range));
+                        .putExtra("range", c.r));
             }
         });
+        final LinearLayout cardView = card;
+        c.chart.listener = new ChartView.Listener() {
+            @Override
+            public boolean canGo(int dir) {
+                int to = c.r + dir;
+                return to >= 0 && to < MarketData.RANGE_LABELS.length;
+            }
+
+            @Override
+            public void swipe(int dir) {
+                setRange(c, c.r + dir, dir);
+            }
+
+            @Override
+            public void tap() {
+                cardView.performClick();
+            }
+
+            @Override
+            public void hold() {
+                if (removable) cardView.performLongClick();
+            }
+        };
         if (removable) {
             card.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override
@@ -439,6 +499,49 @@ public class MarketActivity extends Activity {
         }
     }
 
+    private void paintTabs(Card c) {
+        for (int i = 0; i < c.tabs.length; i++) {
+            boolean on = i == c.r;
+            c.tabs[i].setTextColor(on ? Ui.ON_ACCENT : Ui.SUB);
+            c.tabs[i].setBackground(on ? Ui.gold(this, 12) : null);
+        }
+    }
+
+    /**
+     * Moves one card to another range. dir is the way it moved (+1 longer, -1 shorter), so
+     * the new line slides in from the matching side. A recent copy is used if there is one.
+     */
+    private void setRange(final Card c, final int r, final int dir) {
+        if (r < 0 || r >= MarketData.RANGE_LABELS.length) return;
+        c.r = r;
+        paintTabs(c);
+        c.chart.slideFrom = dir;
+        if (c.cache[r] != null && System.currentTimeMillis() - c.cacheAt[r] < 60000) {
+            show(c, c.cache[r], r);
+            return;
+        }
+        c.range.setText("Loading " + MarketData.RANGE_LABELS[r] + "...");
+        final int gen = generation;
+        try {
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    final MarketData.Series s = MarketData.fetch(c.sym, r);
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen != generation || c.r != r) return;
+                            c.chart.slideFrom = dir;
+                            show(c, s, r);
+                        }
+                    });
+                }
+            });
+        } catch (Exception e) {
+            // Screen is closing.
+        }
+    }
+
     private void load() {
         final int gen = ++generation;
         final int r = range;
@@ -452,12 +555,13 @@ public class MarketActivity extends Activity {
                 pool.execute(new Runnable() {
                     @Override
                     public void run() {
-                        final MarketData.Series s = MarketData.fetch(c.sym, r);
+                        final int cr = c.r;
+                        final MarketData.Series s = MarketData.fetch(c.sym, cr);
                         handler.post(new Runnable() {
                             @Override
                             public void run() {
                                 if (gen != generation) return;
-                                show(c, s, r);
+                                if (c.r == cr) show(c, s, cr);
                                 pending--;
                                 if (pending <= 0) paintFooter(r);
                             }
@@ -481,6 +585,8 @@ public class MarketActivity extends Activity {
         }
         okCount++;
         if (!s.live) dailyCount++;
+        c.cache[r] = s;
+        c.cacheAt[r] = System.currentTimeMillis();
         c.value.setText(MarketData.fmt(s.last));
         int color = Ui.SUB;
         if (!Double.isNaN(s.prev) && s.prev != 0) {
@@ -528,8 +634,130 @@ public class MarketActivity extends Activity {
         private final Path area = new Path();
         private int color = Ui.SUB;
 
+        /** Swiping: the card decides what a swipe, a tap and a long press do. */
+        interface Listener {
+            boolean canGo(int dir);
+
+            void swipe(int dir);
+
+            void tap();
+
+            void hold();
+        }
+
+        Listener listener;
+        /** Set before new data arrives to slide it in: +1 from the right, -1 from the left. */
+        int slideFrom;
+        private float offset, downX, downY;
+        private boolean dragging, moved, held;
+        private android.animation.ValueAnimator anim;
+        private final float slop;
+        private final Runnable holdCheck = new Runnable() {
+            @Override
+            public void run() {
+                if (!moved && listener != null) {
+                    held = true;
+                    listener.hold();
+                }
+            }
+        };
+
+        private void animateTo(float to, long ms, final Runnable then) {
+            if (anim != null) anim.cancel();
+            anim = android.animation.ValueAnimator.ofFloat(offset, to);
+            anim.setDuration(ms);
+            anim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+            anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                    offset = (Float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            if (then != null) {
+                anim.addListener(new android.animation.AnimatorListenerAdapter() {
+                    boolean cancelled;
+
+                    @Override
+                    public void onAnimationCancel(android.animation.Animator a) {
+                        cancelled = true;
+                    }
+
+                    @Override
+                    public void onAnimationEnd(android.animation.Animator a) {
+                        if (!cancelled) then.run();
+                    }
+                });
+            }
+            anim.start();
+        }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (listener == null) return super.onTouchEvent(e);
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    downX = e.getX();
+                    downY = e.getY();
+                    dragging = moved = held = false;
+                    postDelayed(holdCheck, 500);
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    float dx = e.getX() - downX, dy = e.getY() - downY;
+                    if (!dragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.3f) {
+                        // Sideways: this is ours, stop the page from scrolling.
+                        dragging = moved = true;
+                        removeCallbacks(holdCheck);
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                        if (anim != null) anim.cancel();
+                    } else if (!dragging && Math.abs(dy) > slop) {
+                        moved = true;
+                        removeCallbacks(holdCheck);
+                    }
+                    if (dragging) {
+                        // Swipe left for a longer range; at either end it only gives a little.
+                        int dir = dx < 0 ? 1 : -1;
+                        offset = listener.canGo(dir) ? dx : dx * 0.2f;
+                        invalidate();
+                    }
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP: {
+                    removeCallbacks(holdCheck);
+                    if (dragging) {
+                        float dx = e.getX() - downX;
+                        final int dir = dx < 0 ? 1 : -1;
+                        if (Math.abs(dx) > getWidth() * 0.18f && listener.canGo(dir)) {
+                            animateTo(-dir * getWidth(), 140, new Runnable() {
+                                @Override
+                                public void run() {
+                                    values = new double[0];
+                                    offset = 0;
+                                    listener.swipe(dir);
+                                }
+                            });
+                        } else {
+                            animateTo(0, 180, null);
+                        }
+                    } else if (!moved && !held) {
+                        listener.tap();
+                    }
+                    dragging = false;
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    removeCallbacks(holdCheck);
+                    if (dragging) animateTo(0, 180, null);
+                    dragging = false;
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
         ChartView(Context c) {
             super(c);
+            slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeWidth(Ui.dp(c, 1.5f));
             line.setStrokeJoin(Paint.Join.ROUND);
@@ -547,6 +775,11 @@ public class MarketActivity extends Activity {
             this.values = v == null ? new double[0] : v;
             this.baseline = baseline;
             this.color = color;
+            if (slideFrom != 0 && getWidth() > 0 && this.values.length >= 2) {
+                offset = slideFrom * getWidth() * 0.6f;
+                animateTo(0, 240, null);
+            }
+            slideFrom = 0;
             invalidate();
         }
 
@@ -571,6 +804,13 @@ public class MarketActivity extends Activity {
             if (span <= 0) span = 1;
             float padY = Ui.dp(getContext(), 6);
             float usable = h - 2 * padY;
+            // Sliding: the line follows your finger and fades as it leaves.
+            int layer = -1;
+            if (offset != 0) {
+                int alpha = (int) (255 * Math.max(0f, 1 - Math.abs(offset) / w));
+                layer = cv.saveLayerAlpha(0, 0, w, h, alpha);
+                cv.translate(offset, 0);
+            }
 
             path.reset();
             area.reset();
@@ -603,6 +843,7 @@ public class MarketActivity extends Activity {
 
             line.setColor(color);
             cv.drawPath(path, line);
+            if (layer >= 0) cv.restoreToCount(layer);
         }
     }
 }

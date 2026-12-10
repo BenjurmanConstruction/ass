@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v56**.
+- Latest release: **v57**.
 
 ## Standing rules
 
@@ -548,6 +548,14 @@ player name and uninstall.
 - **Overnight / 23-hour trading (began Dec 6, 2026):** Yahoo's free chart feed still returns only 4:00–9:30 and 16:00–20:00 ET with `includePrePost`, nothing for 20:00–04:00 (per a third-party probe on Dec 7; not verified from here, no network to Yahoo). No keyless source with overnight bars was found. What the app does: `FullChart.sessionName` labels any bar 20:00–04:00 as OVERNIGHT (so they show correctly if Yahoo adds them), and the title says which session the price is from, or "last trade 7:59 PM ET (no overnight feed)" when the newest bar is over 20 minutes old outside regular hours.
 - **Checks:** `tools/rating-check/TRating` (all pass: new indicators, 4h building, top-down summaries, flip symmetry), `tools/chart-preview/PrevRate` (render with the strip).
 - **Not checked on a phone:** live 30m and 1wk fetches, the picker dialog.
+
+### v57: swipeable Market cards, single-timeframe rating, 30m chart, overnight quote line (owner feedback)
+- **Market home cards swipe.** Each `Card` has its own range `r`, a row of small range tabs under the chart (tap to jump) and a per-range cache (60 s). `ChartView` handles the touch: a sideways drag past the slop claims the gesture from the ScrollView, the line follows the finger and fades; releasing past 18% of the width slides it out and calls `Listener.swipe(dir)` (left = longer range), and `slideFrom` slides the new line in. Ends rubber-band. A tap still opens ChartActivity (with the card's range); long-press still removes. The buttons at the top set every card.
+- **Rating has two views** (pref `fcRateView`): "Just this chart" (`showThisTf`: rates the bars already on screen with extended hours removed via `Rating.regularOnly`, full reasons) and "Top-down" (`showTopDown`: summary, one line per timeframe, full reasons only for the trigger). Each dialog has a button to switch to the other.
+- **30m chart button.** `BAR_LABELS` is now 1m, 5m, 15m, 30m, 1h, D, W, M; `MarketData.BAR_D` / `BAR_M` replace the hard-coded 4 and 6; `intraday(bar)` is `bar < BAR_D`. Saved choice moved to pref `fcBar2` (old `fcBar` values ≥ 3 shift by one).
+- **Overnight price.** Yahoo's site shows an overnight quote beside the close (owner's screenshot) though its chart has none. `MarketData.extendedQuote(symbol)` does Yahoo's cookie + crumb handshake (fc.yahoo.com → /v1/test/getcrumb → /v7/finance/quote) and `parseQuote` picks the newest non-regular `*MarketPrice` whose `*MarketTime` is after the regular close, whatever its prefix (pre, post, overnight). Outside regular hours the full chart's title appends e.g. "· Overnight 647.21 (−0.99%) 10:00 PM ET" plus bid/ask when present. **Untested against the live endpoint** (no network to Yahoo from the build machine; the overnight field's exact name is a guess the parser doesn't depend on). Fails silently to the old "last trade ... (no overnight feed)" text.
+- **Checks:** `TRating` (now also `regularOnly` and `tfOf`). Stubs need `BAR_D`, `BAR_M`.
+- **Not checked on a phone:** the swipe feel, the quote handshake.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

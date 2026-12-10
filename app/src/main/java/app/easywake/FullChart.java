@@ -270,10 +270,11 @@ final class FullChart {
                     label = hm.format(new Date(t));
                 }
             } else {
-                String a = st.bar == 6 ? yy.format(new Date(t)) : my.format(new Date(t));
-                String b = st.bar == 6 ? yy.format(new Date(tp)) : my.format(new Date(tp));
-                if (!a.equals(b)) label = st.bar == 4 ? F_M3.format(new Date(t)) : a;
-                if (st.bar == 4 && label != null && F_M1.format(new Date(t)).equals("1")) {
+                boolean monthly = st.bar == MarketData.BAR_M, daily = st.bar == MarketData.BAR_D;
+                String a = monthly ? yy.format(new Date(t)) : my.format(new Date(t));
+                String b = monthly ? yy.format(new Date(tp)) : my.format(new Date(tp));
+                if (!a.equals(b)) label = daily ? F_M3.format(new Date(t)) : a;
+                if (daily && label != null && F_M1.format(new Date(t)).equals("1")) {
                     label = yy.format(new Date(t));
                 }
             }

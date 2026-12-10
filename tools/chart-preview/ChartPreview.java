@@ -15,9 +15,9 @@ public class ChartPreview {
   static MarketData.Series fake(int bar, boolean ext){
     MarketData.Series s=new MarketData.Series(); Random r=new Random(7); s.gmtOffset=-5*3600; s.sesStart=570; s.sesEnd=960;
     java.util.List<double[]> b=new ArrayList<>(); double px=182; long day0=1764000000L/86400*86400;
-    int days= bar<=3?5:300; int step= bar==1?5: bar==2?15: bar==3?60 : 1440;
+    int days= bar<=4?5:300; int step= bar==1?5: bar==2?15: bar==3?30: bar==4?60 : 1440;
     for(int dd=0; dd<days; dd++){ long base=(day0+dd*86400L)*1000L;
-      if(bar<=3){ for(int m=ext?240:570; m<(ext?1200:960); m+=step){ boolean reg=m>=570&&m<960; double vol=reg? (1+3*Math.pow(Math.abs(m-765)/195.0,3))*400000*(step/5.0) : 30000*(step/5.0)*r.nextDouble();
+      if(bar<=4){ for(int m=ext?240:570; m<(ext?1200:960); m+=step){ boolean reg=m>=570&&m<960; double vol=reg? (1+3*Math.pow(Math.abs(m-765)/195.0,3))*400000*(step/5.0) : 30000*(step/5.0)*r.nextDouble();
           double o=px, c=px+r.nextGaussian()*(reg?0.35:0.12)*Math.sqrt(step/5.0)+0.01; double hi=Math.max(o,c)+Math.abs(r.nextGaussian())*0.18, lo=Math.min(o,c)-Math.abs(r.nextGaussian())*0.18; px=c;
           b.add(new double[]{base/1000*1000+(m*60L+5*3600)*1000L,o,hi,lo,c,vol}); } }
       else { double o=px,c=px*(1+r.nextGaussian()*0.015+0.0006); double hi=Math.max(o,c)*(1+Math.abs(r.nextGaussian())*0.007), lo=Math.min(o,c)*(1-Math.abs(r.nextGaussian())*0.007); px=c; b.add(new double[]{base+14*3600*1000L,o,hi,lo,c,5e7*(0.6+r.nextDouble())}); }

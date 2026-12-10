@@ -38,6 +38,48 @@ final class Rating {
         return tf >= 3;
     }
 
+    /** Which rating timeframe a chart button ("5m", "1h", "D"...) is, or -1 (monthly). */
+    static int tfOf(String barLabel) {
+        for (int i = 0; i < TF.length; i++) if (TF[i].equals(barLabel)) return i;
+        return -1;
+    }
+
+    /** The same bars with pre-market, after-hours and overnight ones taken out. */
+    static MarketData.Series regularOnly(MarketData.Series a) {
+        if (a == null || !a.ok() || a.hi.length != a.values.length || a.sesStart < 0) return a;
+        int n = a.values.length, m = 0;
+        boolean[] keep = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            keep[i] = FullChart.inSession(a, a.times[i]);
+            if (keep[i]) m++;
+        }
+        if (m == n) return a;
+        MarketData.Series s = new MarketData.Series();
+        s.values = new double[m];
+        s.open = new double[m];
+        s.hi = new double[m];
+        s.lo = new double[m];
+        s.volume = new double[m];
+        s.times = new long[m];
+        int k = 0;
+        for (int i = 0; i < n; i++) {
+            if (!keep[i]) continue;
+            s.values[k] = a.values[i];
+            s.open[k] = a.open[i];
+            s.hi[k] = a.hi[i];
+            s.lo[k] = a.lo[i];
+            s.volume[k] = a.volume[i];
+            s.times[k++] = a.times[i];
+        }
+        s.last = m > 0 ? s.values[m - 1] : a.last;
+        s.prev = a.prev;
+        s.live = a.live;
+        s.gmtOffset = a.gmtOffset;
+        s.sesStart = a.sesStart;
+        s.sesEnd = a.sesEnd;
+        return s;
+    }
+
     /** Joins hourly bars four at a time within each trading day (9:30-1:30, 1:30-4:00). */
     static MarketData.Series fourHour(MarketData.Series h) {
         if (h == null || !h.ok() || h.hi.length != h.values.length) return h;

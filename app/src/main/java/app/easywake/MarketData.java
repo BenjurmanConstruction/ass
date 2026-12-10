@@ -239,12 +239,16 @@ final class MarketData {
     }
 
     /** The full chart's bar sizes, and how much history each loads (enough for a 200 MA). */
-    static final String[] BAR_LABELS = {"1m", "5m", "15m", "1h", "D", "W", "M"};
-    private static final String[] BAR_IV = {"1m", "5m", "15m", "60m", "1d", "1wk", "1mo"};
-    private static final String[] BAR_RANGE = {"5d", "1mo", "1mo", "6mo", "5y", "10y", "max"};
+    static final String[] BAR_LABELS = {"1m", "5m", "15m", "30m", "1h", "D", "W", "M"};
+    private static final String[] BAR_IV = {"1m", "5m", "15m", "30m", "60m", "1d", "1wk",
+            "1mo"};
+    private static final String[] BAR_RANGE = {"5d", "1mo", "1mo", "1mo", "6mo", "5y", "10y",
+            "max"};
+    /** Where the daily and monthly bars sit in the lists above. */
+    static final int BAR_D = 5, BAR_M = 7;
 
     static boolean intraday(int bar) {
-        return bar <= 3;
+        return bar < BAR_D;
     }
 
     /**
@@ -407,6 +411,138 @@ final class MarketData {
         double[] out = new double[list.size()];
         for (int i = 0; i < out.length; i++) out[i] = list.get(i);
         return out;
+    }
+
+    // ------------------------------------------------------------------ the quote line
+
+    /** The newest price outside regular hours (pre-market, after hours or overnight). */
+    static final class Quote {
+        double price = Double.NaN, change = Double.NaN, pct = Double.NaN;
+        double bid = Double.NaN, ask = Double.NaN;
+        /** When it traded (epoch ms) and which session: "Pre-market", "After hours", "Overnight". */
+        long time;
+        String session = "";
+
+        boolean ok() {
+            return !Double.isNaN(price) && time > 0;
+        }
+    }
+
+    private static String yCookie, yCrumb;
+
+    /** Yahoo's quote line needs a cookie and a matching "crumb"; fetched once and kept. */
+    private static synchronized boolean handshake(boolean fresh) {
+        if (!fresh && yCookie != null && yCrumb != null) return true;
+        yCookie = yCrumb = null;
+        try {
+            HttpURLConnection con = (HttpURLConnection) new URL("https://fc.yahoo.com")
+                    .openConnection();
+            con.setConnectTimeout(8000);
+            con.setReadTimeout(8000);
+            con.setInstanceFollowRedirects(false);
+            con.setRequestProperty("User-Agent", AGENT);
+            con.getResponseCode(); // 404 is normal here; the cookie still comes back
+            StringBuilder ck = new StringBuilder();
+            List<String> set = con.getHeaderFields().get("Set-Cookie");
+            if (set == null) set = con.getHeaderFields().get("set-cookie");
+            if (set != null) {
+                for (String c : set) {
+                    int semi = c.indexOf(';');
+                    if (ck.length() > 0) ck.append("; ");
+                    ck.append(semi > 0 ? c.substring(0, semi) : c);
+                }
+            }
+            con.disconnect();
+            if (ck.length() == 0) return false;
+            String crumb = httpWith("https://query1.finance.yahoo.com/v1/test/getcrumb",
+                    ck.toString()).trim();
+            if (crumb.isEmpty() || crumb.length() > 40 || crumb.contains("<")
+                    || crumb.contains("{")) return false;
+            yCookie = ck.toString();
+            yCrumb = crumb;
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * The latest pre-market, after-hours or overnight trade from Yahoo's quote line (the
+     * number its website shows beside the close). Null if there isn't one or it can't be
+     * reached; the chart itself never needs this.
+     */
+    static Quote extendedQuote(String symbol) {
+        if (netOff) return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (!handshake(attempt > 0)) continue;
+            try {
+                String body = httpWith("https://query1.finance.yahoo.com/v7/finance/quote?symbols="
+                        + URLEncoder.encode(symbol, "UTF-8") + "&crumb="
+                        + URLEncoder.encode(yCrumb, "UTF-8"), yCookie);
+                JSONArray arr = new JSONObject(body).getJSONObject("quoteResponse")
+                        .getJSONArray("result");
+                if (arr.length() == 0) return null;
+                return parseQuote(arr.getJSONObject(0));
+            } catch (Exception e) {
+                // Most likely a stale crumb: get a new one and try once more.
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Picks the newest "...MarketPrice" that isn't the regular one (preMarketPrice,
+     * postMarketPrice, overnightMarketPrice, whatever Yahoo names the next one).
+     */
+    static Quote parseQuote(JSONObject q) {
+        long regTime = q.optLong("regularMarketTime", 0);
+        Quote best = null;
+        java.util.Iterator<String> keys = q.keys();
+        while (keys.hasNext()) {
+            String k = keys.next();
+            if (!k.endsWith("MarketPrice") || k.startsWith("regular")) continue;
+            String stem = k.substring(0, k.length() - "Price".length());
+            long t = q.optLong(stem + "Time", 0);
+            double p = q.optDouble(k, Double.NaN);
+            if (Double.isNaN(p) || t <= regTime) continue;
+            if (best != null && t * 1000L <= best.time) continue;
+            best = new Quote();
+            best.price = p;
+            best.time = t * 1000L;
+            best.change = q.optDouble(stem + "Change", Double.NaN);
+            best.pct = q.optDouble(stem + "ChangePercent", Double.NaN);
+            String name = stem.substring(0, stem.length() - "Market".length());
+            best.session = name.equals("pre") ? "Pre-market" : name.equals("post")
+                    ? "After hours" : name.isEmpty() ? "Extended"
+                    : Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        }
+        if (best != null) {
+            best.bid = q.optDouble("bid", Double.NaN);
+            best.ask = q.optDouble("ask", Double.NaN);
+        }
+        return best;
+    }
+
+    private static String httpWith(String url, String cookie) throws Exception {
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            con.setConnectTimeout(8000);
+            con.setReadTimeout(10000);
+            con.setRequestProperty("User-Agent", AGENT);
+            con.setRequestProperty("Accept", "application/json,text/plain,*/*");
+            con.setRequestProperty("Cookie", cookie);
+            int code = con.getResponseCode();
+            if (code != 200) throw new Exception("HTTP " + code);
+            try (InputStream in = con.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0 && out.size() < 1000000) out.write(buf, 0, n);
+                return out.toString("UTF-8");
+            }
+        } finally {
+            con.disconnect();
+        }
     }
 
     static String http(String url) throws Exception {

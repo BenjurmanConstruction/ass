@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v61**.
+- Latest release: **v62**.
 
 ## Standing rules
 
@@ -581,6 +581,30 @@ player name and uninstall.
 - **Checks:** `tools/paper-check/TPaper` (50 checks: fills, gaps, shorts, waiting orders, refusals, save/load, stats). All pass.
 - **Not checked on a phone:** every dialog and the desk layout. Prices are the free Yahoo feed (can lag); fills only update while the app is open or when it's next opened.
 - **Ideas the owner was offered next:** daily loss limit and max-trades rules, replay mode (practice on past days bar by bar), trailing stops / break-even / partial exits, commission and slippage, tags for setups, per-setup and per-ticker reports, screenshots of the chart at entry and exit, weekly report card, goals/challenges paying Fun Coupons, CSV export.
+
+## v62: Paper trading put back, trade from any chart, replay mode
+
+- **Fixed a v61 mistake.** v61 wrote a new screen over the existing `PaperActivity` (the
+  Paper trading account in `Book` "paper": cash, positions, history, Performance). The saved
+  data was never touched, only the screen. `PaperActivity` is restored from v60. **Before
+  adding a class, check the name isn't already taken.**
+- **One simple ticket everywhere** (`PaperTrade.ticket`): shares or a dollar total, optional
+  stop loss and target; Buy / Sell / Cancel. It trades the Paper trading account. Opened from
+  the Paper trading screen, the **Trade** button on the Market chart (`ChartActivity`) and the
+  Trade chip on the full-screen chart. Needs the `m_paper` unlock.
+- **Stops and targets** on paper positions: one pair per ticker in pref `paperStops`
+  (`Guards`, pure Java). Checked whenever fresh prices arrive on any of the three screens;
+  a hit sells the whole position (gap = fill at the open; both in one bar = the stop) and
+  writes it to the account's history and Performance log. Nothing runs in the background, so
+  a stop only fills the next time a screen loads prices.
+- **Replay mode** (full-screen chart, Replay chip): pick how far back to start, later candles
+  are hidden, Next / Play reveal them, Buy / Sell places long or short trades with the same
+  simple ticket. Replay uses its own money (`PaperBook`, pref `replayBook`), never the Paper
+  account. Leaving the replay closes its open trades. The rating strip and top-down rating
+  are off during a replay (they'd show the future); the this-timeframe rating still works.
+- v61's "Practice trading desk" is now `TrainerActivity`, "Replay trainer review" in Market's
+  Tools: stats, insights and log for replay trades.
+- Tests: `tools/paper-check/TGuards.java` (25 checks), `TPaper.java` (50).
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

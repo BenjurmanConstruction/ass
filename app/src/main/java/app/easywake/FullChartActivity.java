@@ -92,6 +92,11 @@ public class FullChartActivity extends Activity {
         status.setGravity(Gravity.CENTER);
         status.setText("Loading " + symbol + "...");
         root.addView(status, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(-2, (int) (44 * d),
+                Gravity.BOTTOM | Gravity.LEFT);
+        rlp.leftMargin = (int) (8 * d);
+        rlp.bottomMargin = (int) (30 * d);
+        root.addView(replayControls(), rlp);
         setContentView(root);
         hideBars();
         paintChips();
@@ -232,6 +237,15 @@ public class FullChartActivity extends Activity {
             }
         });
         chips.addView(tradeChip);
+        replayChip = chip("Replay", false);
+        replayChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (st.n() < 2) status("The chart is still loading.", 2000);
+                else replayMenu();
+            }
+        });
+        chips.addView(replayChip);
         hs.addView(chips);
         bar.addView(hs, new LinearLayout.LayoutParams(0, -1, 1));
         return bar;
@@ -360,7 +374,8 @@ public class FullChartActivity extends Activity {
 
     /** Opens whichever rating view was used last: just this chart's timeframe, or top-down. */
     private void showRating() {
-        if (Prefs.getInt(this, "fcRateView", 0) == 1) showTopDown();
+        // In a replay only the chart's own timeframe is rated: the others would show the future.
+        if (replayFull == null && Prefs.getInt(this, "fcRateView", 0) == 1) showTopDown();
         else showThisTf();
     }
 
@@ -412,6 +427,11 @@ public class FullChartActivity extends Activity {
 
     /** Weekly down to the chosen timeframe: one line each, then the trigger in full. */
     private void showTopDown() {
+        if (replayFull != null) {
+            status("The top-down rating is off during a replay: it would show the future.",
+                    3500);
+            return;
+        }
         StringBuilder sb = new StringBuilder();
         if (rates == null) {
             sb.append("Still loading. Give it a few seconds and tap Rating again.");
@@ -498,61 +518,76 @@ public class FullChartActivity extends Activity {
                 }).show();
     }
 
-    // ------------------------------------------------------------------ practice trading
+    // ------------------------------------------------------------------ paper trading
 
-    private TextView tradeChip;
-    private PaperBook book;
+    private TextView tradeChip, replayChip, playChip;
+    private LinearLayout replayBar;
 
     private double lastPrice() {
         return st.n() < 1 ? Double.NaN : st.s.values[st.n() - 1];
     }
 
-    /** Runs the newest bars past this ticker's practice trades and redraws their lines. */
+    private boolean paperOwned() {
+        return Tree.owned(this, "m_paper");
+    }
+
+    /** Sells if this ticker's stop loss or target was hit, then redraws the trade lines. */
     private void checkPaper() {
-        if (book == null) book = Paper.load(this);
-        if (st.n() >= 2 && !book.live(symbol).isEmpty()) {
-            java.util.List<PaperBook.Event> ev = Paper.apply(book, symbol, st.s);
-            if (!ev.isEmpty()) {
-                Paper.save(this, book);
-                PaperBook.Event last = ev.get(ev.size() - 1);
-                status(last.text, 4000);
-                if (last.trade.state == PaperBook.CLOSED) {
-                    Sfx.play(this, last.trade.pnl(0) >= 0 ? Sfx.WIN : Sfx.LOSE);
-                }
+        if (replayFull == null && st.n() >= 2 && paperOwned()) {
+            String hit = PaperTrade.check(this, PaperTrade.book(this), symbol, st.s);
+            if (hit != null) {
+                status(hit, 5000);
+                Sfx.play(this, hit.startsWith("Target") ? Sfx.WIN : Sfx.LOSE);
             }
         }
         paintTrades();
     }
 
-    /** Puts this ticker's live trades on the chart: entry, stop and target lines. */
+    /** Puts what you hold on the chart: the price you paid, the stop and the target. */
     private void paintTrades() {
-        if (book == null) return;
-        java.util.List<PaperBook.Trade> live = book.live(symbol);
-        double px = lastPrice(), open = 0;
         java.util.List<Double> lv = new java.util.ArrayList<>();
         java.util.List<String> txt = new java.util.ArrayList<>();
         java.util.List<Integer> col = new java.util.ArrayList<>();
-        for (PaperBook.Trade t : live) {
-            String side = t.lng ? "LONG" : "SHORT";
-            if (t.state == PaperBook.OPEN) {
+        double px = lastPrice(), open = 0;
+        boolean any = false;
+        if (replayFull != null) {
+            for (PaperBook.Trade t : rbook.live(symbol)) {
+                any = true;
                 open += t.pnl(px);
                 lv.add(t.entry);
-                txt.add(side + " " + t.qty + "  " + PaperBook.signed(t.pnl(px)));
+                txt.add((t.lng ? "LONG " : "SHORT ") + t.qty + "  "
+                        + PaperBook.signed(t.pnl(px)));
                 col.add(0xFF58A6FF);
-            } else {
-                lv.add(t.want);
-                txt.add("WAITING " + side + " " + t.qty + " @ " + FullChart.price(t.want));
-                col.add(0xFFB0B8C2);
+                if (!Double.isNaN(t.stop)) {
+                    lv.add(t.stop);
+                    txt.add("STOP " + FullChart.price(t.stop));
+                    col.add(FullChart.DOWN);
+                }
+                if (!Double.isNaN(t.target)) {
+                    lv.add(t.target);
+                    txt.add("TARGET " + FullChart.price(t.target));
+                    col.add(FullChart.UP);
+                }
             }
-            if (!Double.isNaN(t.stop)) {
-                lv.add(t.stop);
-                txt.add("STOP " + FullChart.price(t.stop));
-                col.add(FullChart.DOWN);
-            }
-            if (!Double.isNaN(t.target)) {
-                lv.add(t.target);
-                txt.add("TARGET " + FullChart.price(t.target));
-                col.add(FullChart.UP);
+        } else if (paperOwned()) {
+            Book.Pos p = PaperTrade.book(this).find(symbol);
+            if (p != null && p.qty > 0) {
+                any = true;
+                open = Double.isNaN(px) ? 0 : p.qty * (px - p.cost);
+                lv.add(p.cost);
+                txt.add("HOLD " + Book.qty(p.qty) + "  " + Book.signed(open));
+                col.add(0xFF58A6FF);
+                Guards.Guard g = PaperTrade.guard(this, symbol);
+                if (g != null && !Double.isNaN(g.stop)) {
+                    lv.add(g.stop);
+                    txt.add("STOP " + FullChart.price(g.stop));
+                    col.add(FullChart.DOWN);
+                }
+                if (g != null && !Double.isNaN(g.target)) {
+                    lv.add(g.target);
+                    txt.add("TARGET " + FullChart.price(g.target));
+                    col.add(FullChart.UP);
+                }
             }
         }
         if (lv.isEmpty()) {
@@ -567,62 +602,34 @@ public class FullChartActivity extends Activity {
             }
         }
         if (tradeChip != null) {
-            boolean any = !live.isEmpty();
-            tradeChip.setText(any ? "Trade " + PaperBook.signed(open) : "Trade");
+            tradeChip.setText(any ? "Trade " + Book.signed(open) : "Trade");
             paintChip(tradeChip, any);
         }
         if (chart != null) chart.invalidate();
     }
 
-    private void openDesk() {
-        startActivity(new android.content.Intent(this, PaperActivity.class));
-    }
-
-    /** With a trade on: close it, move its stop, or add another. Otherwise, the ticket. */
+    /** The Trade button: the Paper trading ticket, or the replay one while replaying. */
     private void tradeMenu() {
         if (st.n() < 2) {
             status("The chart is still loading.", 2000);
             return;
         }
-        if (book == null) book = Paper.load(this);
-        final java.util.List<PaperBook.Trade> live = book.live(symbol);
-        if (live.isEmpty()) {
-            ticket();
+        if (replayFull != null) {
+            replayTrade();
             return;
         }
-        final double px = lastPrice();
-        final java.util.List<String> items = new java.util.ArrayList<>();
-        for (PaperBook.Trade t : live) {
-            String what = (t.lng ? "Long " : "Short ") + t.qty + " @ "
-                    + FullChart.price(t.state == PaperBook.OPEN ? t.entry : t.want);
-            items.add(t.state == PaperBook.OPEN ? "Close: " + what + "  ("
-                    + PaperBook.signed(t.pnl(px)) + ")" : "Cancel waiting order: " + what);
-            items.add("Move stop / target: " + what);
+        if (!paperOwned()) {
+            status("Unlock Paper trading on the Market branch of the skill tree to trade "
+                    + "from charts.", 4000);
+            return;
         }
-        items.add("New trade");
-        items.add("Open the trading desk");
-        new AlertDialog.Builder(this).setTitle(symbol + "  practice trades")
-                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dlg, int which) {
-                        if (which == items.size() - 1) {
-                            openDesk();
-                        } else if (which == items.size() - 2) {
-                            ticket();
-                        } else {
-                            PaperBook.Trade t = live.get(which / 2);
-                            if (which % 2 == 0) {
-                                book.closeNow(t, lastPrice(), System.currentTimeMillis());
-                                Paper.save(FullChartActivity.this, book);
-                                status(t.state == PaperBook.CLOSED ? "Closed: "
-                                        + PaperBook.result(t) : "Order cancelled.", 3500);
-                                paintTrades();
-                            } else {
-                                moveStops(t);
-                            }
-                        }
-                    }
-                }).show();
+        PaperTrade.ticket(this, symbol, lastPrice(), new Runnable() {
+            @Override
+            public void run() {
+                paintTrades();
+                hideBars();
+            }
+        });
     }
 
     private LinearLayout formWrap() {
@@ -633,145 +640,328 @@ public class FullChartActivity extends Activity {
         return wrap;
     }
 
-    private void moveStops(final PaperBook.Trade t) {
-        final android.widget.EditText stop = priceBox("Stop loss price (blank for none)", t.stop);
-        final android.widget.EditText target = priceBox("Target price (blank for none)", t.target);
-        LinearLayout wrap = formWrap();
-        wrap.addView(stop);
-        wrap.addView(target);
-        new AlertDialog.Builder(this).setTitle("Move stop / target")
-                .setView(wrap)
-                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dlg, int which) {
-                        boolean ok = book.amend(t, parsePrice(stop.getText().toString()),
-                                parsePrice(target.getText().toString()), lastPrice());
-                        if (ok) Paper.save(FullChartActivity.this, book);
-                        status(ok ? "Updated." : "Those prices are on the wrong side of "
-                                + "where it's trading. Nothing changed.", 3500);
-                        paintTrades();
-                    }
-                }).setNegativeButton("Cancel", null).show();
+    // ------------------------------------------------------------------ replay
+
+    /** While replaying: every candle that was loaded. The chart shows the first replayN. */
+    private MarketData.Series replayFull;
+    private int replayN;
+    private boolean replayPlaying, replaySavedRate;
+    private PaperBook rbook;
+
+    private View replayControls() {
+        replayBar = new LinearLayout(this);
+        replayBar.setOrientation(LinearLayout.HORIZONTAL);
+        replayBar.setGravity(Gravity.CENTER_VERTICAL);
+        replayBar.setBackgroundColor(0xE6161B22);
+        replayBar.setVisibility(View.GONE);
+        TextView next = chip("Next ▸", true);
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                stopPlay();
+                replayStep();
+            }
+        });
+        replayBar.addView(next);
+        playChip = chip("Play", false);
+        playChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (replayPlaying) {
+                    stopPlay();
+                } else {
+                    replayPlaying = true;
+                    playChip.setText("Pause");
+                    paintChip(playChip, true);
+                    handler.postDelayed(playTick, 300);
+                }
+            }
+        });
+        replayBar.addView(playChip);
+        TextView trade = chip("Buy / Sell", false);
+        trade.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                stopPlay();
+                replayTrade();
+            }
+        });
+        replayBar.addView(trade);
+        TextView exit = chip("Exit replay", false);
+        exit.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                endReplay(true);
+            }
+        });
+        replayBar.addView(exit);
+        return replayBar;
     }
 
-    private boolean ticketLong = true;
+    private final Runnable playTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!replayPlaying || replayFull == null || paused) return;
+            replayStep();
+            if (replayPlaying) handler.postDelayed(this, 800);
+        }
+    };
 
-    /** The order ticket: side, size, entry, stop and target, all in pretend dollars. */
-    private void ticket() {
-        final double px = lastPrice();
-        final Rating.Result r = Rating.rate(Rating.regularOnly(st.s), MarketData.intraday(st.bar));
-        LinearLayout wrap = formWrap();
-        final TextView info = new TextView(this);
-        info.setTextSize(13);
-        info.setPadding(0, 0, 0, (int) (6 * d));
-        wrap.addView(info);
-        LinearLayout sides = new LinearLayout(this);
-        final android.widget.Button buy = new android.widget.Button(this);
-        final android.widget.Button shortB = new android.widget.Button(this);
-        buy.setText("Buy (long)");
-        shortB.setText("Sell short");
-        sides.addView(buy, new LinearLayout.LayoutParams(0, -2, 1));
-        sides.addView(shortB, new LinearLayout.LayoutParams(0, -2, 1));
-        wrap.addView(sides);
-        final android.widget.EditText shares = new android.widget.EditText(this);
-        shares.setSingleLine(true);
-        shares.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        shares.setHint("Shares (or leave blank and fill in risk)");
-        wrap.addView(shares);
-        final android.widget.EditText risk = priceBox("Dollars to risk: sizes it from the stop",
-                Double.NaN);
-        wrap.addView(risk);
-        final android.widget.EditText entry = priceBox("Entry price (blank = now, at "
-                + FullChart.price(px) + ")", Double.NaN);
-        wrap.addView(entry);
-        final android.widget.EditText stop = priceBox("Stop loss price", Double.NaN);
-        wrap.addView(stop);
-        final android.widget.EditText target = priceBox("Target price", Double.NaN);
-        wrap.addView(target);
-        final Runnable paint = new Runnable() {
-            @Override
-            public void run() {
-                buy.setAlpha(ticketLong ? 1 : 0.4f);
-                shortB.setAlpha(ticketLong ? 0.4f : 1);
-                // Suggest a stop at the last swing and a target twice as far away.
-                double s0 = ticketLong ? r.swingLo : r.swingHi;
-                if (!Double.isNaN(s0) && (ticketLong ? s0 < px : s0 > px)) {
-                    stop.setText(FullChart.price(s0).replace(",", ""));
-                    target.setText(FullChart.price(px + (px - s0) * 2).replace(",", ""));
-                } else {
-                    stop.setText("");
-                    target.setText("");
-                }
-                info.setText(String.format(Locale.US, "%s at %s   \u00b7   account $%,.0f, "
-                                + "buying power $%,.0f%s\nPretend money. Stop and target are "
-                                + "suggested from the last swing and 2 to 1; change them freely.",
-                        symbol, FullChart.price(px), book.balance(), book.buyingPower(),
-                        r.ok ? "   \u00b7   rating " + Rating.signed(r.score) : ""));
-            }
-        };
-        buy.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                ticketLong = true;
-                paint.run();
-            }
-        });
-        shortB.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                ticketLong = false;
-                paint.run();
-            }
-        });
-        paint.run();
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.addView(wrap);
-        new AlertDialog.Builder(this).setTitle("Practice trade")
-                .setView(sv)
-                .setPositiveButton("Place it", new DialogInterface.OnClickListener() {
+    private void stopPlay() {
+        replayPlaying = false;
+        handler.removeCallbacks(playTick);
+        if (playChip != null) {
+            playChip.setText("Play");
+            paintChip(playChip, false);
+        }
+    }
+
+    /** The Replay button: pick how far back to start, or leave the replay. */
+    private void replayMenu() {
+        if (replayFull != null) {
+            endReplay(true);
+            return;
+        }
+        final int n = st.n();
+        final java.util.List<Integer> backs = new java.util.ArrayList<>();
+        for (int b : new int[] {30, 60, 120, 250, 500}) if (n - b >= 30) backs.add(b);
+        if (backs.isEmpty()) {
+            status("Not enough candles loaded here to replay. Try another timeframe.", 3500);
+            return;
+        }
+        String[] items = new String[backs.size()];
+        for (int i = 0; i < items.length; i++) {
+            int at = n - backs.get(i);
+            items[i] = "Go back " + backs.get(i) + " candles  (" + stampOf(st.s,
+                    st.s.times[at - 1], st.bar) + ")";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Replay " + symbol + " " + MarketData.BAR_LABELS[st.bar]
+                        + ": start where?")
+                .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dlg, int which) {
-                        double want = parsePrice(entry.getText().toString());
-                        double sp = parsePrice(stop.getText().toString());
-                        double tg = parsePrice(target.getText().toString());
-                        double at = Double.isNaN(want) ? lastPrice() : want;
-                        int qty = 0;
-                        try {
-                            qty = Integer.parseInt(shares.getText().toString().trim());
-                        } catch (Exception e) {
-                            // Blank: size it from the risk instead.
-                        }
-                        double rk = parsePrice(risk.getText().toString());
-                        if (qty <= 0 && !Double.isNaN(rk) && !Double.isNaN(sp)
-                                && Math.abs(at - sp) > 0) {
-                            qty = (int) Math.floor(rk / Math.abs(at - sp));
-                            qty = (int) Math.min(qty, Math.floor(book.buyingPower() / at));
-                        }
-                        String[] why = new String[1];
-                        long now = System.currentTimeMillis();
-                        PaperBook.Trade t = book.place(symbol, ticketLong, qty, lastPrice(),
-                                want, sp, tg, now, st.s.times[st.n() - 1], why);
-                        if (t == null) {
-                            status(why[0] + ". Nothing was placed.", 4500);
-                            return;
-                        }
-                        t.tf = MarketData.BAR_LABELS[st.bar];
-                        if (r.ok) t.rating = r.score;
-                        t.minuteOfDay = FullChart.minuteOfDay(st.s, now);
-                        Paper.save(FullChartActivity.this, book);
-                        Sfx.play(FullChartActivity.this, Sfx.CLICK);
-                        status((t.state == PaperBook.OPEN ? "Filled: " : "Waiting: ")
-                                + PaperBook.describe(t), 3500);
-                        paintTrades();
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .setNeutralButton("Desk", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dlg, int which) {
-                        openDesk();
+                        startReplay(backs.get(which));
                     }
                 }).show();
+    }
+
+    private void startReplay(int back) {
+        if (st.n() - back < 30) return;
+        handler.removeCallbacks(refresh);
+        loadToken++;
+        replayFull = st.s;
+        replayN = st.n() - back;
+        rbook = Paper.load(this);
+        // Anything left on from a replay that was cut short ends flat.
+        for (PaperBook.Trade t : rbook.trades) {
+            if (t.state == PaperBook.OPEN) rbook.closeNow(t, t.entry, t.opened);
+            else if (t.state == PaperBook.PENDING) rbook.closeNow(t, t.want, t.placed);
+        }
+        Paper.save(this, rbook);
+        extQuote = null;
+        replaySavedRate = st.showRate;
+        st.showRate = false;
+        replayBar.setVisibility(View.VISIBLE);
+        replayChip.setText("Exit replay");
+        paintChip(replayChip, true);
+        st.s = slice(replayFull, replayN);
+        st.compute();
+        st.cross = -1;
+        st.home(chart.getWidth() > 0 ? chart.getWidth() : 1000, d);
+        st.clamp();
+        paintTitle();
+        paintTrades();
+        status("Replay: the candles after this one are hidden. Next shows one more. Trades "
+                + "here use replay money, not your Paper account.", 6000);
+    }
+
+    /** A candle's date (and time, on intraday charts) in the exchange's own clock. */
+    private static String stampOf(MarketData.Series s, long t, int bar) {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat(
+                MarketData.intraday(bar) ? "MMM d, h:mm a" : "MMM d, yyyy", Locale.US);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return f.format(new java.util.Date(t + s.gmtOffset * 1000L));
+    }
+
+    /** The first n candles of a series, as a series of its own. */
+    private static MarketData.Series slice(MarketData.Series f, int n) {
+        MarketData.Series s = new MarketData.Series();
+        s.values = java.util.Arrays.copyOf(f.values, n);
+        s.times = java.util.Arrays.copyOf(f.times, n);
+        s.volume = java.util.Arrays.copyOf(f.volume, Math.min(n, f.volume.length));
+        s.open = java.util.Arrays.copyOf(f.open, n);
+        s.hi = java.util.Arrays.copyOf(f.hi, n);
+        s.lo = java.util.Arrays.copyOf(f.lo, n);
+        s.last = s.values[n - 1];
+        s.prev = f.prev;
+        s.high = f.high;
+        s.low = f.low;
+        s.live = f.live;
+        s.regStart = f.regStart;
+        s.regEnd = f.regEnd;
+        s.gmtOffset = f.gmtOffset;
+        s.sesStart = f.sesStart;
+        s.sesEnd = f.sesEnd;
+        return s;
+    }
+
+    /** Shows one more candle and runs it past the replay trades. */
+    private void replayStep() {
+        if (replayFull == null) return;
+        MarketData.Series f = replayFull;
+        if (replayN >= f.values.length) {
+            stopPlay();
+            status("That's the newest candle. Tap Exit replay to finish.", 4000);
+            return;
+        }
+        int i = replayN++;
+        boolean following = st.end >= i - 1;
+        java.util.List<PaperBook.Event> ev = new java.util.ArrayList<>();
+        rbook.onBar(symbol, f.open[i], f.hi[i], f.lo[i], f.values[i], f.times[i], ev);
+        st.s = slice(f, replayN);
+        st.compute();
+        if (following) st.end += 1;
+        st.clamp();
+        if (st.cross >= 0) st.cross = -1;
+        paintTitle();
+        if (!ev.isEmpty()) {
+            Paper.save(this, rbook);
+            PaperBook.Event last = ev.get(ev.size() - 1);
+            status(last.text, 4000);
+            if (last.trade.state == PaperBook.CLOSED) {
+                Sfx.play(this, last.trade.pnl(0) >= 0 ? Sfx.WIN : Sfx.LOSE);
+                stopPlay();
+            }
+        }
+        paintTrades();
+    }
+
+    /** Leaves the replay: open replay trades close at the candle on screen. */
+    private void endReplay(boolean reload) {
+        if (replayFull == null) return;
+        stopPlay();
+        double px = lastPrice();
+        long when = st.s.times[st.n() - 1];
+        int done = 0;
+        double sum = 0;
+        for (PaperBook.Trade t : rbook.trades) {
+            if (t.state == PaperBook.OPEN || t.state == PaperBook.PENDING) {
+                rbook.closeNow(t, px, when);
+            }
+        }
+        for (PaperBook.Trade t : rbook.closed()) {
+            if (t.id >= replayFirstId && replayFirstId > 0) {
+                done++;
+                sum += t.pnl(0);
+            }
+        }
+        Paper.save(this, rbook);
+        replayFirstId = 0;
+        replayFull = null;
+        st.showRate = replaySavedRate;
+        replayBar.setVisibility(View.GONE);
+        replayChip.setText("Replay");
+        paintChip(replayChip, false);
+        st.tradeLv = null;
+        if (reload) {
+            load(true);
+            status(done == 0 ? "Replay over." : "Replay over: " + done + (done == 1
+                    ? " trade, " : " trades, ") + PaperBook.signed(sum) + ". Review them "
+                    + "under Market, Replay trainer review.", 6000);
+        }
+    }
+
+    /** The id of the first trade placed in this replay (0 when none yet). */
+    private long replayFirstId;
+
+    private void replayTrade() {
+        final java.util.List<PaperBook.Trade> live = rbook.live(symbol);
+        if (live.isEmpty()) {
+            replayTicket();
+            return;
+        }
+        final double px = lastPrice();
+        final java.util.List<String> items = new java.util.ArrayList<>();
+        for (PaperBook.Trade t : live) {
+            items.add("Close: " + (t.lng ? "Long " : "Short ") + t.qty + " @ "
+                    + FullChart.price(t.entry) + "  (" + PaperBook.signed(t.pnl(px)) + ")");
+        }
+        items.add("New trade");
+        new AlertDialog.Builder(this).setTitle("Replay trades")
+                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dlg, int which) {
+                        if (which == live.size()) {
+                            replayTicket();
+                            return;
+                        }
+                        PaperBook.Trade t = live.get(which);
+                        rbook.closeNow(t, lastPrice(), st.s.times[st.n() - 1]);
+                        Paper.save(FullChartActivity.this, rbook);
+                        status("Closed: " + PaperBook.result(t), 3500);
+                        Sfx.play(FullChartActivity.this, t.pnl(0) >= 0 ? Sfx.WIN : Sfx.LOSE);
+                        paintTrades();
+                        hideBars();
+                    }
+                }).show();
+    }
+
+    /** The replay ticket: shares or dollars, optional stop and target, buy or short. */
+    private void replayTicket() {
+        final double px = lastPrice();
+        LinearLayout wrap = formWrap();
+        TextView info = new TextView(this);
+        info.setTextSize(14);
+        info.setText(String.format(Locale.US, "%s at %s   •   replay money $%,.0f",
+                symbol, FullChart.price(px), rbook.balance()));
+        wrap.addView(info);
+        final android.widget.EditText shares = priceBox("Shares", Double.NaN);
+        final android.widget.EditText dollars = priceBox("or a dollar total", Double.NaN);
+        final android.widget.EditText stop = priceBox("Stop loss price (optional)", Double.NaN);
+        final android.widget.EditText target = priceBox("Target price (optional)", Double.NaN);
+        wrap.addView(shares);
+        wrap.addView(dollars);
+        wrap.addView(stop);
+        wrap.addView(target);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(wrap);
+        DialogInterface.OnClickListener go = new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface dlg, int which) {
+                boolean isLong = which == DialogInterface.BUTTON_POSITIVE;
+                double typed = parsePrice(shares.getText().toString());
+                double cash = parsePrice(dollars.getText().toString());
+                int qty = (int) Math.floor(Guards.shares(Double.isNaN(typed) ? 0 : typed,
+                        Double.isNaN(cash) ? 0 : cash, px));
+                long bar = st.s.times[st.n() - 1];
+                String[] why = new String[1];
+                PaperBook.Trade t = rbook.place(symbol, isLong, qty, px, Double.NaN,
+                        parsePrice(stop.getText().toString()),
+                        parsePrice(target.getText().toString()), bar, bar, why);
+                hideBars();
+                if (t == null) {
+                    status(why[0] + ". Nothing was placed.", 4500);
+                    return;
+                }
+                if (replayFirstId == 0) replayFirstId = t.id;
+                t.tf = MarketData.BAR_LABELS[st.bar];
+                Rating.Result r = Rating.rate(Rating.regularOnly(st.s),
+                        MarketData.intraday(st.bar));
+                if (r.ok) t.rating = r.score;
+                t.minuteOfDay = FullChart.minuteOfDay(st.s, bar);
+                Paper.save(FullChartActivity.this, rbook);
+                Sfx.play(FullChartActivity.this, Sfx.CLICK);
+                status("Filled: " + PaperBook.describe(t), 3500);
+                paintTrades();
+            }
+        };
+        new AlertDialog.Builder(this).setTitle("Replay trade")
+                .setView(sv)
+                .setPositiveButton("Buy", go)
+                .setNegativeButton("Short", go)
+                .setNeutralButton("Cancel", null)
+                .show();
     }
 
     // ------------------------------------------------------------------ your own lines
@@ -1003,6 +1193,11 @@ public class FullChartActivity extends Activity {
 
     /** Loads bars; fresh resets the view to the newest bars, otherwise it keeps your place. */
     private void load(final boolean fresh) {
+        if (replayFull != null) {
+            // A replay stays on the candles it started with; a new chart ends it.
+            if (!fresh) return;
+            endReplay(false);
+        }
         final int token = ++loadToken;
         final int bar = st.bar;
         final boolean ext = st.ext;
@@ -1024,6 +1219,7 @@ public class FullChartActivity extends Activity {
     }
 
     private void got(MarketData.Series s, boolean fresh) {
+        if (replayFull != null) return;
         if (!s.ok() || s.open.length != s.values.length) {
             if (prevSymbol != null) {
                 // A ticker just typed in didn't load: go back to the one before it.
@@ -1104,6 +1300,11 @@ public class FullChartActivity extends Activity {
                     FullChart.price(ch), ch >= 0 ? "+" : "", ch / prev * 100);
             title.setTextColor(ch >= 0 ? FullChart.UP : FullChart.DOWN);
         }
+        if (replayFull != null) {
+            title.setText("REPLAY  " + t + "  \u00b7 " + stampOf(s, s.times[n - 1],
+                    st.bar));
+            return;
+        }
         // A newer price from Yahoo's quote line (overnight, usually) than the chart has.
         MarketData.Quote q = extQuote;
         if (q != null && q.ok() && q.time > s.times[n - 1] + 5 * 60000L
@@ -1151,8 +1352,6 @@ public class FullChartActivity extends Activity {
     protected void onResume() {
         super.onResume();
         paused = false;
-        // The desk may have closed or added trades while this screen was behind it.
-        book = Paper.load(this);
         if (st.n() >= 2) checkPaper();
         hideBars();
         if (!unlocked && Tree.owned(this, "m_rating")) {
@@ -1171,6 +1370,7 @@ public class FullChartActivity extends Activity {
     protected void onPause() {
         super.onPause();
         paused = true;
+        stopPlay();
         handler.removeCallbacks(refresh);
         handler.removeCallbacks(rateRefresh);
     }

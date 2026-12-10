@@ -130,6 +130,23 @@ public class ChartActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
         flp.leftMargin = Ui.dp(this, 8);
         top.addView(full, flp);
+        tradeBtn = Ui.button(this, "Trade", true);
+        tradeBtn.setTextSize(14);
+        tradeBtn.setMinHeight(Ui.dp(this, 40));
+        tradeBtn.setMinimumHeight(Ui.dp(this, 40));
+        tradeBtn.setMinWidth(0);
+        tradeBtn.setMinimumWidth(0);
+        tradeBtn.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        tradeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                trade();
+            }
+        });
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this, 40));
+        tlp.leftMargin = Ui.dp(this, 8);
+        top.addView(tradeBtn, tlp);
         // Turn the phone sideways and the full-screen chart opens by itself.
         tilt = new android.view.OrientationEventListener(this) {
             long sideSince;
@@ -267,6 +284,44 @@ public class ChartActivity extends Activity {
         for (MarketData.Sym s : MarketData.INDEXES) if (s.symbol.equals(symbol)) return true;
         for (MarketData.Sym s : MarketData.EXTRAS) if (s.symbol.equals(symbol)) return true;
         return false;
+    }
+
+    private Button tradeBtn;
+
+    /** Buy or sell this ticker in the Paper trading account (pretend money). */
+    private void trade() {
+        if (!Tree.owned(this, "m_paper")) {
+            android.widget.Toast.makeText(this, "Unlock Paper trading on the Market branch of "
+                    + "the skill tree to trade from charts.",
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (series == null || !series.ok()) {
+            android.widget.Toast.makeText(this, "The price is still loading.",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PaperTrade.ticket(this, sym.symbol, series.last, new Runnable() {
+            @Override
+            public void run() {
+                paintTrade();
+            }
+        });
+    }
+
+    /** Shows what you hold on the Trade button, and sells if a stop or target was hit. */
+    private void paintTrade() {
+        if (tradeBtn == null || !Tree.owned(this, "m_paper")) return;
+        Book b = PaperTrade.book(this);
+        if (series != null && series.ok()) {
+            String hit = PaperTrade.check(this, b, sym.symbol, series);
+            if (hit != null) {
+                android.widget.Toast.makeText(this, hit, android.widget.Toast.LENGTH_LONG)
+                        .show();
+            }
+        }
+        Book.Pos p = b.find(sym.symbol);
+        tradeBtn.setText(p == null ? "Trade" : "Trade \u2022 " + Book.qty(p.qty));
     }
 
     private android.view.OrientationEventListener tilt;
@@ -530,6 +585,7 @@ public class ChartActivity extends Activity {
             return;
         }
         series = s;
+        paintTrade();
         int color = Ui.SUB;
         if (!Double.isNaN(s.prev) && s.prev != 0) {
             color = s.change() >= 0 ? MarketData.UP : MarketData.DOWN;

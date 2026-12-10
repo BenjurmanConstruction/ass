@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v60**.
+- Latest release: **v61**.
 
 ## Standing rules
 
@@ -566,6 +566,21 @@ player name and uninstall.
 
 ### v60: shorter full-chart title
 - Owner asked for the "last trade 7:59 PM ET (no overnight feed)" text to go: it crowded the top bar. Removed. The title now adds at most a short session word ("· After hours") or, if the quote line ever answers, "· Overnight 647.21 (−0.99%)" with no time or bid/ask.
+
+### v61: practice trading (pretend dollars)
+- **`PaperBook`** (no Android): the account, orders, fills and review.
+  - $25,000 start (reset offers 5k / 25k / 50k / 100k), buying power 4× the balance minus open and waiting exposure.
+  - `place(...)`: long or short; market now, or wait for a price (above the market = breakout entry, below = pullback); optional stop and target, each refused if on the wrong side.
+  - Fills: `onBar` (finished bars: a waiting order fills when the bar reaches its price, at the open if it gapped past; an open trade exits at stop or target, stop first if one bar touches both, at the open on a gap; the fill bar can't also exit it) and `onPrice` (the bar still forming, as a single price). `seen` = max(last bar, time placed), so nothing from before the order can fill it on any chart.
+  - Each trade keeps: first stop (R is measured from it even if the stop is moved), best/worst price while open, chart timeframe, setup rating at entry, minute of the exchange day, a note.
+  - `stats(closed, lastN, start)`: win rate, average win/loss, profit factor, per-trade average, average R, max drawdown, streaks, exits by stop/target/hand, hold time, how much of the best price winners kept, splits by side, time of day and with/against the rating, and the account curve. `insights(stats)` turns them into plain sentences.
+  - Saved as tab-separated lines in pref `paperBook` (`Paper.load` / `Paper.save`).
+- **`Paper`** (Android side): `apply(book, symbol, series)` runs a chart's bars past the book (all finished bars, then the last close as a price); `sync(book, prices)` downloads 1m bars (5m if the oldest trade is over 4 days stale) for every symbol with a live trade, which is how stops and targets get hit while the chart or the app was closed.
+- **Full chart:** new **Trade** chip. No trade on → the ticket (Buy / Sell short, shares or dollars-to-risk sizing, entry blank = market, stop prefilled at the last swing and target at 2:1). Trades on → close, cancel, move stop/target, new trade, desk. Entry/stop/target are drawn as dashed tagged lines (`State.tradeLv/Txt/Col`); the chip shows open P&L; every refresh calls `checkPaper()`.
+- **`PaperActivity`** ("Practice trading desk", button at the top of Market): account card, open and waiting trades with live P&L and Close/Cancel, Review (Last 5 / 20 / 100 / All: curve, stats, insights, splits), trade log with tap-for-detail and notes, reset. Syncs every 30 s while open.
+- **Checks:** `tools/paper-check/TPaper` (50 checks: fills, gaps, shorts, waiting orders, refusals, save/load, stats). All pass.
+- **Not checked on a phone:** every dialog and the desk layout. Prices are the free Yahoo feed (can lag); fills only update while the app is open or when it's next opened.
+- **Ideas the owner was offered next:** daily loss limit and max-trades rules, replay mode (practice on past days bar by bar), trailing stops / break-even / partial exits, commission and slippage, tags for setups, per-setup and per-ticker reports, screenshots of the chart at entry and exit, weekly report card, goals/challenges paying Fun Coupons, CSV export.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

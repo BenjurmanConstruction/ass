@@ -167,6 +167,15 @@ public class MarketActivity extends Activity {
         body.addView(tool("Chart school", "m_school"), Ui.full(this, 10));
 
         body.addView(Ui.heading(this, "Indexes"), Ui.full(this, 24));
+        Button desk = Ui.button(this, "Practice trading desk", false);
+        desk.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new android.content.Intent(MarketActivity.this,
+                        PaperActivity.class));
+            }
+        });
+        body.addView(desk, Ui.full(this, 4));
         for (MarketData.Sym s : MarketData.INDEXES) addCard(s, true, false);
 
         body.addView(Ui.heading(this, "More markets"), Ui.full(this, 24));

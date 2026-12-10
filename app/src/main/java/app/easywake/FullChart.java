@@ -69,6 +69,10 @@ final class FullChart {
         int rateSel = Rating.DEFAULT_TF;
         /** Prices of the lines you typed in for this ticker (NaN for an empty slot), or null. */
         double[] userLines;
+        /** Practice trades on this ticker: each line's price, tag and color, or null. */
+        double[] tradeLv;
+        String[] tradeTxt;
+        int[] tradeCol;
 
         int n() {
             return s == null ? 0 : s.values.length;
@@ -349,6 +353,22 @@ final class FullChart {
                     bits[k] == VWAP ? 1.4f * d : 1.1f * d,
                     (cols[k] & 0x00FFFFFF) | (bits[k] == VWAP ? VWAP_ALPHA : LINE_ALPHA) << 24,
                     bits[k] == VWAP);
+        }
+
+        // Practice trades: entry, stop and target, dashed, tagged on the left.
+        if (st.tradeLv != null) {
+            for (int k = 0; k < st.tradeLv.length; k++) {
+                double lv = st.tradeLv[k];
+                if (Double.isNaN(lv) || lv >= fMax || lv <= fMin) continue;
+                float y = py(lv, fMax, fMin, pTop, ph);
+                int col = st.tradeCol[k];
+                for (float x = 0; x < xr; x += 10 * d) {
+                    p.line(x, y, Math.min(xr, x + 6 * d), y, 1.4f * d, col);
+                }
+                float tw = p.textWidth(st.tradeTxt[k], 10.5f * d, true) + 12 * d;
+                p.rect(0, y - 9 * d, tw, y + 9 * d, col);
+                p.text(st.tradeTxt[k], 6 * d, y + 4 * d, 10.5f * d, 0xFF0D1117, 0, true);
+            }
         }
 
         // Your own lines: S if under the latest price, R if over it. One that is off the

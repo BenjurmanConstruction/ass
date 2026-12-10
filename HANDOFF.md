@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v55**.
+- Latest release: **v56**.
 
 ## Standing rules
 
@@ -537,6 +537,17 @@ player name and uninstall.
   announced, shown at the open), Oracle earnings (Dec 14, expected, not confirmed), Micron
   earnings (Dec 17). They get the 1-hour heads-up like other big events.
 - These go stale once past; replace the list when the owner names new things to watch.
+
+### v56: top-down setup rating, quieter averages, overnight labelling (owner feedback)
+- **Rating reads from the top down.** `Rating.TF` is now W, D, 4h, 1h, 30m, 15m, 5m, 2m, 1m. The owner picks the timeframe to scale down to (`State.rateSel`, pref `fcRateTf`, default 30m; "Down to: ▾" button in the rating dialog → `pickRateTf`). Only W through the chosen one are fetched, shown on the strip (with › between) and counted.
+  - `Rating.summarize(results, sel)` replaces `overall` / `overallScore`: bias = weighted average of the timeframes above sel (weight sel−i+1, so weekly counts most), trigger = sel's score, score = 60% bias + 40% trigger. `breaksAt` says where agreement from the top stops. Lines like "Pullback on the 30 minute inside a bigger uptrend".
+  - 4h bars are built from 60m ones (`Rating.fourHour`: four at a time within each exchange day, so 9:30–1:30 and 1:30–4:00). One 60m download (1y) feeds both 4h and 1h.
+  - **More indicators per timeframe:** price vs 9 MA and 9 vs 20 (the owner noticed the 9 was missing), price vs 200 MA and 50 vs 200 (when there are 200 bars), ADX 14 with +DI/−DI (`Rating.adx`), swing structure HH/HL vs LH/LL (`Rating.swings`, 3 bars each side, last 80), breakout of the prior 20 bars' high/low. Existing: 20, 50, 20 vs 50, 20 slope, RSI, MACD ×2, VWAP (1h and under, `vwapOk`), volume.
+  - Ranges: 1wk 5y, 1d 2y, 60m 1y, 30m 1mo, 15m 1mo, 5m/2m/1m 5d.
+- **Averages toned down:** muted legend colors (`C_MA*`, `C_VWAP`), lines drawn thinner (1.1dp, VWAP 1.4dp) and see-through (`LINE_ALPHA` 0x8C, `VWAP_ALPHA` 0xA6).
+- **Overnight / 23-hour trading (began Dec 6, 2026):** Yahoo's free chart feed still returns only 4:00–9:30 and 16:00–20:00 ET with `includePrePost`, nothing for 20:00–04:00 (per a third-party probe on Dec 7; not verified from here, no network to Yahoo). No keyless source with overnight bars was found. What the app does: `FullChart.sessionName` labels any bar 20:00–04:00 as OVERNIGHT (so they show correctly if Yahoo adds them), and the title says which session the price is from, or "last trade 7:59 PM ET (no overnight feed)" when the newest bar is over 20 minutes old outside regular hours.
+- **Checks:** `tools/rating-check/TRating` (all pass: new indicators, 4h building, top-down summaries, flip symmetry), `tools/chart-preview/PrevRate` (render with the strip).
+- **Not checked on a phone:** live 30m and 1wk fetches, the picker dialog.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

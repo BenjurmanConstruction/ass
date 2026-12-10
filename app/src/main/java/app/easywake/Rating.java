@@ -8,19 +8,140 @@ import java.util.Locale;
  * Reads one chart the way a trader would glance at it and boils it down to a score from
  * -100 (everything points down) to +100 (everything points up), with the reasons.
  *
- * It looks at trend (price against the 20 and 50 bar averages, and which way the 20 is
- * heading), momentum (RSI and MACD), where price sits against VWAP on intraday charts,
- * and whether volume is backing the latest move. It describes the chart as it stands; it
+ * It looks at trend (price against the 9, 20, 50 and 200 bar averages, how they stack, and
+ * which way the 20 is heading), trend strength (ADX and the directional lines), structure
+ * (higher highs and lows, or lower), breakouts from the last 20 bars, momentum (RSI and
+ * MACD), where price sits against VWAP on intraday charts, and whether volume is backing
+ * the latest move.
+ *
+ * Timeframes are read from the top down: weekly first, then daily, 4 hour, 1 hour, and on
+ * down to the one you choose to trade on. The bigger ones set the bias; yours is the
+ * trigger. It describes the chart as it stands; it
  * does not predict anything. No Android in here, so it can be checked off the phone
  * (tools/rating-check).
  */
 final class Rating {
     /** The timeframes rated on the full chart, and what to ask the data source for. */
-    static final String[] TF = {"1m", "2m", "5m", "15m", "1h", "D"};
-    static final String[] TF_INTERVAL = {"1m", "2m", "5m", "15m", "60m", "1d"};
-    static final String[] TF_RANGE = {"5d", "5d", "5d", "1mo", "3mo", "1y"};
-    /** How many of the timeframes count as "short term" in the overall line. */
-    static final int SHORT_COUNT = 4;
+    static final String[] TF = {"W", "D", "4h", "1h", "30m", "15m", "5m", "2m", "1m"};
+    static final String[] TF_NAME = {"Weekly", "Daily", "4 hour", "1 hour", "30 minute",
+            "15 minute", "5 minute", "2 minute", "1 minute"};
+    static final String[] TF_INTERVAL = {"1wk", "1d", "60m", "60m", "30m", "15m", "5m", "2m",
+            "1m"};
+    static final String[] TF_RANGE = {"5y", "2y", "1y", "1y", "1mo", "1mo", "5d", "5d", "5d"};
+    /** The 4 hour bars are built from the 1 hour ones. */
+    static final int TF_4H = 2;
+    /** The timeframe the rating scales down to unless you pick another: 30 minute. */
+    static final int DEFAULT_TF = 4;
+
+    /** VWAP restarts every day, so it only means something on bars of an hour or less. */
+    static boolean vwapOk(int tf) {
+        return tf >= 3;
+    }
+
+    /** Joins hourly bars four at a time within each trading day (9:30-1:30, 1:30-4:00). */
+    static MarketData.Series fourHour(MarketData.Series h) {
+        if (h == null || !h.ok() || h.hi.length != h.values.length) return h;
+        int n = h.values.length;
+        double[] o = new double[n], hi = new double[n], lo = new double[n], c = new double[n],
+                v = new double[n];
+        long[] t = new long[n];
+        int k = -1, inBar = 0;
+        long day = Long.MIN_VALUE;
+        for (int i = 0; i < n; i++) {
+            long d = FullChart.day(h, h.times[i]);
+            if (d != day || inBar == 4) {
+                k++;
+                inBar = 0;
+                day = d;
+                o[k] = h.open[i];
+                hi[k] = h.hi[i];
+                lo[k] = h.lo[i];
+                t[k] = h.times[i];
+                v[k] = 0;
+            }
+            hi[k] = Math.max(hi[k], h.hi[i]);
+            lo[k] = Math.min(lo[k], h.lo[i]);
+            c[k] = h.values[i];
+            v[k] += h.volume[i];
+            inBar++;
+        }
+        int m = k + 1;
+        MarketData.Series s = new MarketData.Series();
+        s.open = java.util.Arrays.copyOf(o, m);
+        s.hi = java.util.Arrays.copyOf(hi, m);
+        s.lo = java.util.Arrays.copyOf(lo, m);
+        s.values = java.util.Arrays.copyOf(c, m);
+        s.volume = java.util.Arrays.copyOf(v, m);
+        s.times = java.util.Arrays.copyOf(t, m);
+        s.last = h.last;
+        s.prev = h.prev;
+        s.live = h.live;
+        s.gmtOffset = h.gmtOffset;
+        s.sesStart = h.sesStart;
+        s.sesEnd = h.sesEnd;
+        return s;
+    }
+
+    /** ADX 14 and the two directional lines for the last bar: {adx, +DI, -DI}, or null. */
+    static double[] adx(double[] hi, double[] lo, double[] c) {
+        int n = c.length;
+        if (n < 40) return null;
+        double tr = 0, plus = 0, minus = 0, adx = 0, dxSum = 0;
+        double pdi = 0, mdi = 0;
+        for (int i = 1; i < n; i++) {
+            double up = hi[i] - hi[i - 1], dn = lo[i - 1] - lo[i];
+            double p = up > dn && up > 0 ? up : 0, m = dn > up && dn > 0 ? dn : 0;
+            double t = Math.max(hi[i] - lo[i],
+                    Math.max(Math.abs(hi[i] - c[i - 1]), Math.abs(lo[i] - c[i - 1])));
+            if (i <= 14) {
+                tr += t;
+                plus += p;
+                minus += m;
+                if (i < 14) continue;
+            } else {
+                tr = tr - tr / 14 + t;
+                plus = plus - plus / 14 + p;
+                minus = minus - minus / 14 + m;
+            }
+            pdi = tr == 0 ? 0 : 100 * plus / tr;
+            mdi = tr == 0 ? 0 : 100 * minus / tr;
+            double dx = pdi + mdi == 0 ? 0 : 100 * Math.abs(pdi - mdi) / (pdi + mdi);
+            if (i < 28) {
+                dxSum += dx;
+                adx = dxSum / (i - 13);
+            } else {
+                adx = (adx * 13 + dx) / 14;
+            }
+        }
+        return new double[]{adx, pdi, mdi};
+    }
+
+    /**
+     * The last two swing highs and swing lows (a bar higher, or lower, than the three bars on
+     * each side), looking back 80 bars: {high before, last high, low before, last low}, or null.
+     */
+    static double[] swings(double[] hi, double[] lo) {
+        int n = hi.length;
+        double h1 = Double.NaN, h0 = Double.NaN, l1 = Double.NaN, l0 = Double.NaN;
+        for (int i = n - 4; i >= Math.max(3, n - 80); i--) {
+            boolean top = true, bottom = true;
+            for (int k = 1; k <= 3; k++) {
+                if (hi[i] <= hi[i - k] || hi[i] < hi[i + k]) top = false;
+                if (lo[i] >= lo[i - k] || lo[i] > lo[i + k]) bottom = false;
+            }
+            if (top) {
+                if (Double.isNaN(h1)) h1 = hi[i];
+                else if (Double.isNaN(h0)) h0 = hi[i];
+            }
+            if (bottom) {
+                if (Double.isNaN(l1)) l1 = lo[i];
+                else if (Double.isNaN(l0)) l0 = lo[i];
+            }
+            if (!Double.isNaN(h0) && !Double.isNaN(l0)) break;
+        }
+        if (Double.isNaN(h0) || Double.isNaN(l0)) return null;
+        return new double[]{h0, h1, l0, l1};
+    }
 
     static final class Result {
         boolean ok;
@@ -115,6 +236,43 @@ final class Rating {
         double[] ma20 = FullChart.sma(c, 20);
         double[] ma50 = FullChart.sma(c, 50);
         double m20 = ma20[n - 1], m50 = ma50[n - 1];
+        double[] ma9 = FullChart.sma(c, 9);
+        double m9 = ma9[n - 1];
+        possible += 7;
+        if (last > m9) {
+            sum += 7;
+            r.up.add("Price is above its 9-bar average");
+        } else if (last < m9) {
+            sum -= 7;
+            r.down.add("Price is below its 9-bar average");
+        }
+        possible += 7;
+        if (m9 > m20) {
+            sum += 7;
+            r.up.add("The 9 average is above the 20: short-term trend is up");
+        } else if (m9 < m20) {
+            sum -= 7;
+            r.down.add("The 9 average is below the 20: short-term trend is down");
+        }
+        if (n >= 200) {
+            double m200 = FullChart.sma(c, 200)[n - 1];
+            possible += 9;
+            if (last > m200) {
+                sum += 9;
+                r.up.add("Price is above its 200-bar average");
+            } else if (last < m200) {
+                sum -= 9;
+                r.down.add("Price is below its 200-bar average");
+            }
+            possible += 6;
+            if (m50 > m200) {
+                sum += 6;
+                r.up.add("The 50 average is above the 200: the long trend is up");
+            } else if (m50 < m200) {
+                sum -= 6;
+                r.down.add("The 50 average is below the 200: the long trend is down");
+            }
+        }
         possible += 12;
         if (last > m20) {
             sum += 12;
@@ -146,6 +304,56 @@ final class Rating {
             sum += slope * 8;
             if (slope >= 0.5) r.up.add("The 20 average is rising");
             else if (slope <= -0.5) r.down.add("The 20 average is falling");
+        }
+
+        // ----- How strong the trend is, and which side has it
+        double[] dm = adx(s.hi, s.lo, c);
+        if (dm != null) {
+            possible += 10;
+            double strength = clamp((dm[0] - 12) / 13);
+            if (strength > 0 && dm[1] != dm[2]) {
+                boolean bulls = dm[1] > dm[2];
+                sum += (bulls ? 1 : -1) * Math.max(0, strength) * 10;
+                if (dm[0] >= 25) {
+                    (bulls ? r.up : r.down).add(String.format(Locale.US,
+                            "ADX %.0f: a strong trend, and %s are driving it", dm[0],
+                            bulls ? "buyers" : "sellers"));
+                }
+            }
+            if (dm[0] < 18) {
+                r.notes.add(String.format(Locale.US,
+                        "ADX %.0f: no real trend here, mostly chop", dm[0]));
+            }
+        }
+
+        // ----- Structure: are the swings stepping up or down?
+        double[] sw = swings(s.hi, s.lo);
+        if (sw != null) {
+            possible += 9;
+            boolean hh = sw[1] > sw[0], hl = sw[3] > sw[2];
+            boolean lh = sw[1] < sw[0], ll = sw[3] < sw[2];
+            if (hh && hl) {
+                sum += 9;
+                r.up.add("Higher highs and higher lows");
+            } else if (lh && ll) {
+                sum -= 9;
+                r.down.add("Lower highs and lower lows");
+            }
+        }
+
+        // ----- Breakout from the last 20 bars
+        double top20 = -Double.MAX_VALUE, bot20 = Double.MAX_VALUE;
+        for (int i = n - 21; i < n - 1; i++) {
+            top20 = Math.max(top20, s.hi[i]);
+            bot20 = Math.min(bot20, s.lo[i]);
+        }
+        possible += 8;
+        if (last > top20) {
+            sum += 8;
+            r.up.add("Breaking out above the last 20 bars' high");
+        } else if (last < bot20) {
+            sum -= 8;
+            r.down.add("Breaking down below the last 20 bars' low");
         }
 
         // ----- Momentum
@@ -227,40 +435,95 @@ final class Rating {
         return r;
     }
 
-    /** The average of the scores that loaded, over a slice of the timeframes. */
-    private static double average(Result[] all, int from, int to) {
-        double sum = 0;
-        int count = 0;
-        for (int i = from; i < to && i < all.length; i++) {
-            if (all[i] != null && all[i].ok) {
-                sum += all[i].score;
-                count++;
+    /** What the timeframes add up to, read from the top down to the one you chose. */
+    static final class Summary {
+        /** The bigger timeframes' lean, your timeframe's score, and the two combined. */
+        int bias, trigger, score;
+        boolean hasBias, hasTrigger;
+        /** One line that says how they line up. */
+        String line = "No rating yet";
+        /** Where agreement from the top stops (a timeframe index), or -1 if it never does. */
+        int breaksAt = -1;
+        /** How many timeframes in a row, from the top, lean the same way. */
+        int aligned;
+    }
+
+    /**
+     * Reads the scores from weekly down to timeframe sel. The ones above sel make the bias,
+     * with the biggest counting most; sel itself is the trigger. Score is 60% bias and 40%
+     * trigger, so a great-looking small chart can't outvote the big picture.
+     */
+    static Summary summarize(Result[] all, int sel) {
+        Summary m = new Summary();
+        sel = Math.max(0, Math.min(Math.min(TF.length, all.length) - 1, sel));
+        double sum = 0, weight = 0;
+        for (int i = 0; i < sel; i++) {
+            if (all[i] == null || !all[i].ok) continue;
+            double w = sel - i + 1;
+            sum += all[i].score * w;
+            weight += w;
+        }
+        m.hasBias = weight > 0;
+        if (m.hasBias) m.bias = (int) Math.round(sum / weight);
+        m.hasTrigger = all[sel] != null && all[sel].ok;
+        if (m.hasTrigger) m.trigger = all[sel].score;
+        if (!m.hasBias && !m.hasTrigger) return m;
+        m.score = !m.hasBias ? m.trigger : !m.hasTrigger ? m.bias
+                : (int) Math.round(0.6 * m.bias + 0.4 * m.trigger);
+        // How far down from the top do they agree?
+        int lean = 0;
+        for (int i = 0; i <= sel; i++) {
+            if (all[i] == null || !all[i].ok) continue;
+            int l = all[i].score >= 25 ? 1 : all[i].score <= -25 ? -1 : 0;
+            if (m.aligned == 0) {
+                if (l == 0) {
+                    m.breaksAt = i;
+                    break;
+                }
+                lean = l;
+                m.aligned = 1;
+            } else if (l == lean) {
+                m.aligned++;
+            } else {
+                m.breaksAt = i;
+                break;
             }
         }
-        return count == 0 ? Double.NaN : sum / count;
+        String tf = TF_NAME[sel].toLowerCase(Locale.US);
+        if (!m.hasBias) {
+            m.line = label(m.trigger) + " on the " + tf;
+        } else if (!m.hasTrigger) {
+            m.line = label(m.bias) + " on the bigger picture; the " + tf + " hasn't loaded";
+        } else {
+            int b = m.bias, t = m.trigger;
+            String top = TF_NAME[firstOk(all)].toLowerCase(Locale.US);
+            if (b >= 25 && t >= 25) {
+                m.line = m.breaksAt < 0 ? "Lined up bullish from the " + top + " down to the "
+                        + tf : "Bullish on the bigger picture and on the " + tf;
+            } else if (b <= -25 && t <= -25) {
+                m.line = m.breaksAt < 0 ? "Lined up bearish from the " + top + " down to the "
+                        + tf : "Bearish on the bigger picture and on the " + tf;
+            } else if (b >= 25 && t <= -25) {
+                m.line = "Pullback on the " + tf + " inside a bigger uptrend";
+            } else if (b <= -25 && t >= 25) {
+                m.line = "Bounce on the " + tf + " inside a bigger downtrend";
+            } else if (b >= 25) {
+                m.line = "Bigger picture is up; the " + tf + " hasn't joined in yet";
+            } else if (b <= -25) {
+                m.line = "Bigger picture is down; the " + tf + " hasn't joined in yet";
+            } else if (t >= 25) {
+                m.line = "The " + tf + " is strong, but the bigger picture is undecided";
+            } else if (t <= -25) {
+                m.line = "The " + tf + " is weak, but the bigger picture is undecided";
+            } else {
+                m.line = "Mixed: no clear lean from the " + top + " down";
+            }
+        }
+        return m;
     }
 
-    /** One line that says how the short and long timeframes line up. */
-    static String overall(Result[] all) {
-        double near = average(all, 0, SHORT_COUNT);
-        double far = average(all, SHORT_COUNT, all.length);
-        if (Double.isNaN(near) && Double.isNaN(far)) return "No rating yet";
-        if (Double.isNaN(far)) return label((int) Math.round(near)) + " short term";
-        if (Double.isNaN(near)) return label((int) Math.round(far)) + " on the bigger picture";
-        if (near >= 25 && far >= 25) return "Bullish across the board";
-        if (near <= -25 && far <= -25) return "Bearish across the board";
-        if (near >= 25 && far <= -25) return "Short-term bounce inside a bigger downtrend";
-        if (near <= -25 && far >= 25) return "Pullback inside a bigger uptrend";
-        if (near >= 25) return "Short-term strength, bigger picture undecided";
-        if (near <= -25) return "Short-term weakness, bigger picture undecided";
-        if (far >= 25) return "Bigger picture up, short term undecided";
-        if (far <= -25) return "Bigger picture down, short term undecided";
-        return "Mixed: no clear lean either way";
-    }
-
-    /** The average of every score that loaded, or 0. */
-    static int overallScore(Result[] all) {
-        double a = average(all, 0, all.length);
-        return Double.isNaN(a) ? 0 : (int) Math.round(a);
+    private static int firstOk(Result[] all) {
+        for (int i = 0; i < all.length; i++) if (all[i] != null && all[i].ok) return i;
+        return 0;
     }
 }

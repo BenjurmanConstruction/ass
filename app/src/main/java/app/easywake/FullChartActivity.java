@@ -71,6 +71,8 @@ public class FullChartActivity extends Activity {
         st.topPad = 46 * d;
         unlocked = Tree.owned(this, "m_rating");
         st.showRate = unlocked && Prefs.getInt(this, "fcRate", 1) == 1;
+        st.rateSel = clampInt(Prefs.getInt(this, "fcRateTf", Rating.DEFAULT_TF), 0,
+                Rating.TF.length - 1);
         loadLines();
 
         FrameLayout root = new FrameLayout(this);
@@ -258,7 +260,7 @@ public class FullChartActivity extends Activity {
         } else if (rates == null) {
             rateChip.setText("Rating");
         } else {
-            int sc = Rating.overallScore(rates);
+            int sc = Rating.summarize(rates, st.rateSel).score;
             rateChip.setText("Rating " + Rating.signed(sc));
             rateChip.setTextColor(sc >= 25 ? FullChart.UP : sc <= -25 ? FullChart.DOWN
                     : 0xFFC9D1D9);
@@ -286,7 +288,7 @@ public class FullChartActivity extends Activity {
                 }).setNegativeButton("Not now", null).show();
     }
 
-    /** Rates every timeframe, one after another, filling the strip in as each arrives. */
+    /** Rates weekly first, then each timeframe down to the chosen one, filling the strip in. */
     private void loadRatings() {
         if (!unlocked || MarketData.netOff) return;
         final int token = ++rateToken;
@@ -295,12 +297,22 @@ public class FullChartActivity extends Activity {
             public void run() {
                 final Rating.Result[] out = rates == null ? new Rating.Result[Rating.TF.length]
                         : rates.clone();
-                for (int i = 0; i < Rating.TF.length; i++) {
+                final int sel = st.rateSel;
+                MarketData.Series hourly = null;
+                for (int i = 0; i <= sel; i++) {
                     if (token != rateToken || isFinishing()) return;
-                    MarketData.Series s = MarketData.fetchInterval(symbol,
-                            Rating.TF_INTERVAL[i], Rating.TF_RANGE[i]);
-                    // VWAP only means something on the intraday timeframes.
-                    out[i] = Rating.rate(s, i < Rating.TF.length - 1);
+                    MarketData.Series s;
+                    if (Rating.TF_INTERVAL[i].equals("60m")) {
+                        // One download feeds both the 4 hour and the 1 hour.
+                        if (hourly == null) {
+                            hourly = MarketData.fetchInterval(symbol, "60m", Rating.TF_RANGE[i]);
+                        }
+                        s = i == Rating.TF_4H ? Rating.fourHour(hourly) : hourly;
+                    } else {
+                        s = MarketData.fetchInterval(symbol, Rating.TF_INTERVAL[i],
+                                Rating.TF_RANGE[i]);
+                    }
+                    out[i] = Rating.rate(s, Rating.vwapOk(i));
                     final Rating.Result[] snap = out.clone();
                     handler.post(new Runnable() {
                         @Override
@@ -332,11 +344,21 @@ public class FullChartActivity extends Activity {
             sb.append("Still loading. Give it a few seconds and tap Rating again.");
             loadRatings();
         } else {
-            sb.append(Rating.overall(rates)).append(" (")
-                    .append(Rating.signed(Rating.overallScore(rates))).append(")\n");
-            for (int i = 0; i < Rating.TF.length; i++) {
+            Rating.Summary sum = Rating.summarize(rates, st.rateSel);
+            sb.append(sum.line).append(" (").append(Rating.signed(sum.score)).append(")\n");
+            if (sum.hasBias && sum.hasTrigger) {
+                sb.append("Bigger picture ").append(Rating.signed(sum.bias)).append(", ")
+                        .append(Rating.TF[st.rateSel]).append(" trigger ")
+                        .append(Rating.signed(sum.trigger)).append('\n');
+            }
+            if (sum.breaksAt > 0) {
+                sb.append("Agreement from the top stops at the ")
+                        .append(Rating.TF_NAME[sum.breaksAt].toLowerCase(Locale.US))
+                        .append(".\n");
+            }
+            for (int i = 0; i <= st.rateSel; i++) {
                 Rating.Result r = rates[i];
-                sb.append('\n').append(Rating.TF[i]).append("   ");
+                sb.append('\n').append(Rating.TF_NAME[i]).append("   ");
                 if (r == null) {
                     sb.append("loading...\n");
                     continue;
@@ -351,14 +373,25 @@ public class FullChartActivity extends Activity {
                 for (String x : r.down) sb.append("  \u25bc ").append(x).append('\n');
                 for (String x : r.notes) sb.append("  \u2022 ").append(x).append('\n');
             }
-            sb.append("\nScores run from \u2212100 to +100. Each one sums up trend, momentum, "
-                    + "VWAP and volume on that timeframe, in regular trading hours, as of "
+            sb.append("\nRead from the top down: the weekly sets the direction, each smaller "
+                    + "timeframe refines it, and the last one is your trigger. The total is "
+                    + "60% bigger picture (biggest counts most) and 40% trigger. Scores run "
+                    + "from \u2212100 to +100. Each one sums up the 9, 20, 50 and 200 averages, "
+                    + "trend strength (ADX), swing structure, breakouts, RSI, MACD, VWAP and "
+                    + "volume on that timeframe, in regular trading hours, as of "
                     + "the last refresh (every two minutes). Quotes can be delayed. It "
                     + "describes the chart as it stands; it is not a prediction or advice.");
         }
         new AlertDialog.Builder(this).setTitle(symbol + " setup rating")
                 .setMessage(sb.toString())
                 .setPositiveButton("Close", null)
+                .setNegativeButton("Down to: " + Rating.TF[st.rateSel] + " \u25be",
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dlg, int which) {
+                                pickRateTf();
+                            }
+                        })
                 .setNeutralButton(st.showRate ? "Hide the strip" : "Show the strip",
                         new DialogInterface.OnClickListener() {
                             @Override
@@ -369,6 +402,31 @@ public class FullChartActivity extends Activity {
                                 chart.invalidate();
                             }
                         }).show();
+    }
+
+    /** Choose the timeframe you trade on; the rating runs from weekly down to it. */
+    private void pickRateTf() {
+        String[] items = new String[Rating.TF.length];
+        for (int i = 0; i < items.length; i++) {
+            StringBuilder chain = new StringBuilder();
+            for (int k = 0; k <= i; k++) chain.append(k > 0 ? " \u203a " : "").append(Rating.TF[k]);
+            items[i] = Rating.TF_NAME[i] + "   (" + chain + ")";
+        }
+        new AlertDialog.Builder(this).setTitle("Rate from weekly down to...")
+                .setSingleChoiceItems(items, st.rateSel, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dlg, int which) {
+                        dlg.dismiss();
+                        if (which == st.rateSel) return;
+                        st.rateSel = which;
+                        Prefs.putInt(FullChartActivity.this, "fcRateTf", which);
+                        rates = null;
+                        st.rates = null;
+                        paintChips();
+                        chart.invalidate();
+                        loadRatings();
+                    }
+                }).show();
     }
 
     // ------------------------------------------------------------------ your own lines
@@ -668,6 +726,26 @@ public class FullChartActivity extends Activity {
             t += String.format(Locale.US, "  %s%s (%s%.2f%%)", ch >= 0 ? "+" : "",
                     FullChart.price(ch), ch >= 0 ? "+" : "", ch / prev * 100);
             title.setTextColor(ch >= 0 ? FullChart.UP : FullChart.DOWN);
+        }
+        // Outside regular hours, say which session the price is from and how old it is.
+        if (MarketData.intraday(st.bar) && s.sesStart >= 0 && s.times[n - 1] > 0) {
+            long age = System.currentTimeMillis() - s.times[n - 1];
+            boolean lastReg = FullChart.inSession(s, s.times[n - 1]);
+            boolean nowReg = FullChart.inSession(s, System.currentTimeMillis());
+            if (!nowReg || !lastReg) {
+                java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("h:mm a",
+                        Locale.US);
+                f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                String at = f.format(new java.util.Date(s.times[n - 1] + s.gmtOffset * 1000L));
+                String now = FullChart.sessionName(s, System.currentTimeMillis());
+                if (age > 20 * 60000L) {
+                    t += "  \u00b7 last trade " + at + " ET"
+                            + (now.equals("OVERNIGHT") && !nowReg ? " (no overnight feed)" : "");
+                } else if (!lastReg) {
+                    String sn = FullChart.sessionName(s, s.times[n - 1]);
+                    t += "  \u00b7 " + sn.charAt(0) + sn.substring(1).toLowerCase(Locale.US);
+                }
+            }
         }
         title.setText(t);
     }

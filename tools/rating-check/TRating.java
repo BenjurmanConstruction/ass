@@ -103,22 +103,78 @@ public class TRating {
         check("signs", Rating.signed(45).equals("+45") && Rating.signed(0).equals("0")
                 && Rating.signed(-7).equals("−7"));
 
+        // ----- the new indicators
+        boolean has9 = false, has200 = false, hasStruct = false;
+        for (String x : ru.up) {
+            has9 |= x.contains("9-bar") || x.contains("9 average");
+            has200 |= x.contains("200");
+            hasStruct |= x.contains("Higher highs");
+        }
+        check("the 9 average counts", has9);
+        check("the 200 average counts when there are 200 bars", has200);
+        check("a climb shows higher highs and higher lows", hasStruct);
+        double[] dm = Rating.adx(up.hi, up.lo, up.values);
+        check("ADX sees buyers driving a climb (+DI " + Math.round(dm[1]) + " over -DI "
+                + Math.round(dm[2]) + ", ADX " + Math.round(dm[0]) + ")", dm[1] > dm[2] && dm[0] > 20);
+        double[] chop = Rating.adx(make(500, 0, 0.08, 77, true).hi, make(500, 0, 0.08, 77, true).lo,
+                make(500, 0, 0.08, 77, true).values);
+        check("ADX is low in chop (" + Math.round(chop[0]) + ")", chop[0] < 25);
+
+        // ----- 4 hour bars from hourly ones: 7 a day become 2
+        MarketData.Series hourly = make(70, 0.02, 0.05, 5, true);
+        for (int i = 0; i < 70; i++) {
+            hourly.times[i] = ((1764000000L / 86400 * 86400 + (i / 7) * 86400L)
+                    + (570 + (i % 7) * 60) * 60L + 5 * 3600) * 1000L;
+        }
+        MarketData.Series four = Rating.fourHour(hourly);
+        double vol = 0, vol4 = 0, hi = 0;
+        for (double v : hourly.volume) vol += v;
+        for (double v : four.volume) vol4 += v;
+        for (int i = 0; i < 4; i++) hi = Math.max(hi, hourly.hi[i]);
+        check("10 days of hourly bars make 20 four-hour bars (" + four.values.length + ")",
+                four.values.length == 20);
+        check("first 4h bar: opens with hour 1, closes with hour 4, has their high",
+                four.open[0] == hourly.open[0] && four.values[0] == hourly.values[3]
+                        && four.hi[0] == hi);
+        check("second 4h bar closes with the day's last hour", four.values[1] == hourly.values[6]);
+        check("no volume lost", Math.abs(vol - vol4) < 1e-6);
+
+        // ----- reading from the top down
         Rating.Result[] mix = new Rating.Result[Rating.TF.length];
         for (int i = 0; i < mix.length; i++) {
             mix[i] = new Rating.Result();
             mix[i].ok = true;
-            mix[i].score = i < Rating.SHORT_COUNT ? 60 : -60;
+            mix[i].score = 60;
         }
-        check("bounce in a downtrend is named", Rating.overall(mix)
-                .equals("Short-term bounce inside a bigger downtrend"));
+        int sel = 4;
+        Rating.Summary m = Rating.summarize(mix, sel);
+        System.out.println("      " + m.line);
+        check("all up: lined up from the weekly to the 30 minute", m.score == 60 && m.breaksAt < 0
+                && m.aligned == 5 && m.line.equals("Lined up bullish from the weekly down to the 30 minute"));
+        mix[4].score = -60;
+        m = Rating.summarize(mix, sel);
+        System.out.println("      " + m.line);
+        check("30m down under a bullish stack is a pullback, still positive overall",
+                m.line.equals("Pullback on the 30 minute inside a bigger uptrend") && m.score == 12
+                        && m.breaksAt == 4);
         for (Rating.Result r : mix) r.score = -r.score;
-        check("pullback in an uptrend is named", Rating.overall(mix)
-                .equals("Pullback inside a bigger uptrend"));
-        for (Rating.Result r : mix) r.score = 70;
-        check("all up is named", Rating.overall(mix).equals("Bullish across the board")
-                && Rating.overallScore(mix) == 70);
-        check("nothing loaded yet", Rating.overall(new Rating.Result[Rating.TF.length])
-                .equals("No rating yet"));
+        m = Rating.summarize(mix, sel);
+        check("the mirror image is a bounce in a downtrend",
+                m.line.equals("Bounce on the 30 minute inside a bigger downtrend") && m.score == -12);
+        mix[0].score = 80; mix[1].score = 80; mix[2].score = -80; mix[3].score = -80; mix[4].score = 0;
+        m = Rating.summarize(mix, sel);
+        check("the weekly outweighs the 1 hour (bias " + m.bias + ")", m.bias > 0 && m.breaksAt == 2);
+        mix[8].score = 100;
+        check("timeframes below the chosen one are ignored",
+                Rating.summarize(mix, sel).score == m.score);
+        m = Rating.summarize(mix, 0);
+        check("weekly only: just the weekly", m.score == 80 && m.line.equals("Strong bullish on the weekly"));
+        mix[1] = null;
+        check("a timeframe still loading is skipped", Rating.summarize(mix, sel).hasBias);
+        check("nothing loaded yet", Rating.summarize(new Rating.Result[Rating.TF.length], sel)
+                .line.equals("No rating yet"));
+        check("VWAP only on an hour or less", !Rating.vwapOk(0) && !Rating.vwapOk(2)
+                && Rating.vwapOk(3) && Rating.vwapOk(8));
 
         System.out.println(fails == 0 ? "\nALL PASSED" : "\n" + fails + " FAILED");
         if (fails > 0) System.exit(1);

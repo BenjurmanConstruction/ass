@@ -34,8 +34,11 @@ final class FullChart {
     static final int VOL = 1, VWAP = 2, MA9 = 4, MA20 = 8, MA50 = 16, MA200 = 32;
     static final String[] IND_NAMES = {"Volume", "VWAP", "MA 9", "MA 20", "MA 50", "MA 200"};
     static final int[] IND_BITS = {VOL, VWAP, MA9, MA20, MA50, MA200};
-    static final int C_VWAP = 0xFFFF9F45, C_MA9 = 0xFFFFE066, C_MA20 = 0xFF4FC3F7,
-            C_MA50 = 0xFFC77DFF, C_MA200 = 0xFFF2F2F2;
+    /** Legend colors: soft, so the candles stay the loudest thing on screen. */
+    static final int C_VWAP = 0xFFD9A066, C_MA9 = 0xFFD6CDA4, C_MA20 = 0xFF9DB8C9,
+            C_MA50 = 0xFFB3A6C4, C_MA200 = 0xFFC2C8CF;
+    /** How solid the lines themselves are drawn (0-255): see-through, candles show under. */
+    static final int LINE_ALPHA = 0x8C, VWAP_ALPHA = 0xA6;
 
     static final int BG = 0xFF0D1117, GRID = 0xFF1C222B, AXIS_TEXT = 0xFF8B949E,
             UP = 0xFF22C55E, DOWN = 0xFFEF4444, EXT_SHADE = 0xFF141A22;
@@ -62,6 +65,8 @@ final class FullChart {
         /** The setup rating strip under the legend: one result per Rating.TF once loaded. */
         boolean showRate;
         Rating.Result[] rates;
+        /** The timeframe the rating scales down to (an index into Rating.TF). */
+        int rateSel = Rating.DEFAULT_TF;
         /** Prices of the lines you typed in for this ticker (NaN for an empty slot), or null. */
         double[] userLines;
 
@@ -340,7 +345,9 @@ final class FullChart {
         for (int k = 0; k < bits.length; k++) {
             if ((st.ind & bits[k]) == 0 || arrs[k] == null) continue;
             overlay(p, st, arrs[k], i0, i1, xr, rightPad, sp, fMax, fMin, pTop, ph,
-                    bits[k] == VWAP ? 1.8f * d : 1.4f * d, cols[k], bits[k] == VWAP);
+                    bits[k] == VWAP ? 1.4f * d : 1.1f * d,
+                    (cols[k] & 0x00FFFFFF) | (bits[k] == VWAP ? VWAP_ALPHA : LINE_ALPHA) << 24,
+                    bits[k] == VWAP);
         }
 
         // Your own lines: S if under the latest price, R if over it. One that is off the
@@ -430,8 +437,7 @@ final class FullChart {
             lx += p.textWidth(txt, 10.5f * d, false) + 12 * d;
         }
         if (st.ext && intra && !st.inSession[li]) {
-            String lbl = minuteOfDay(s, s.times[li]) < Math.max(0, s.sesStart) ? "PRE-MARKET"
-                    : "AFTER HOURS";
+            String lbl = sessionName(s, s.times[li]);
             // On a narrow screen it drops below the averages instead of sitting on the prices.
             float lw = p.textWidth(lbl, 10 * d, true);
             boolean room = lineEnd + lw + 20 * d < xr - 8 * d;
@@ -446,18 +452,32 @@ final class FullChart {
             if (st.rates == null) {
                 p.text("Setup rating: loading...", sx, sy, 10 * d, AXIS_TEXT, 0, false);
             } else {
-                for (int k = 0; k < Rating.TF.length && k < st.rates.length; k++) {
+                // Top down: weekly first, ending at the timeframe you picked.
+                for (int k = 0; k <= st.rateSel && k < st.rates.length; k++) {
                     Rating.Result r = st.rates[k];
+                    if (k > 0) {
+                        p.text("›", sx - 6 * d, sy, 10 * d, 0xFF4A5360, 0, false);
+                    }
                     p.text(Rating.TF[k], sx, sy, 10 * d, AXIS_TEXT, 0, false);
                     sx += p.textWidth(Rating.TF[k], 10 * d, false) + 3 * d;
                     String v = r == null ? "..." : r.ok ? Rating.signed(r.score) : "n/a";
                     int col = r == null || !r.ok ? AXIS_TEXT : r.score >= 25 ? UP
                             : r.score <= -25 ? DOWN : 0xFFC9D1D9;
                     p.text(v, sx, sy, 10 * d, col, 0, true);
-                    sx += p.textWidth(v, 10 * d, true) + 8 * d;
+                    sx += p.textWidth(v, 10 * d, true) + 14 * d;
                 }
             }
         }
+    }
+
+    /**
+     * Which part of the day a bar outside regular hours belongs to. US stocks: pre-market
+     * 4:00-9:30, after hours 4:00-8:00 pm, overnight 8:00 pm-4:00 am (exchange time).
+     */
+    static String sessionName(MarketData.Series s, long t) {
+        int m = minuteOfDay(s, t);
+        if (m >= 20 * 60 || m < 4 * 60) return "OVERNIGHT";
+        return m < Math.max(0, s.sesStart) ? "PRE-MARKET" : "AFTER HOURS";
     }
 
     static float bx(State st, int i, float xr, float rightPad, float sp) {

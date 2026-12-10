@@ -371,7 +371,7 @@ public class FullChartActivity extends Activity {
                 sb.append(r.why).append('.');
             } else {
                 sb.append(Rating.label(r.score)).append("  ").append(Rating.signed(r.score))
-                        .append("\n\n");
+                        .append("\n").append(Rating.levels(r)).append("\n\n");
                 reasons(sb, r);
                 sb.append("\nThis is the ").append(tfName.toLowerCase(Locale.US))
                         .append(" chart on its own, regular hours only. Tap \"Top-down\" to "
@@ -427,7 +427,10 @@ public class FullChartActivity extends Activity {
                 sb.append(Rating.TF_NAME[i]).append(":  ");
                 if (r == null) sb.append("loading...");
                 else if (!r.ok) sb.append(r.why);
-                else sb.append(Rating.label(r.score)).append("  ").append(Rating.signed(r.score));
+                else {
+                    sb.append(Rating.label(r.score)).append("  ").append(Rating.signed(r.score))
+                            .append('\n').append(Rating.levels(r)).append('\n');
+                }
                 sb.append('\n');
             }
             Rating.Result trig = rates[st.rateSel];

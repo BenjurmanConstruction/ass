@@ -162,6 +162,16 @@ public class TRating {
         check("chart buttons map to rating timeframes", Rating.tfOf("30m") == 4
                 && Rating.tfOf("W") == 0 && Rating.tfOf("1h") == 3 && Rating.tfOf("M") == -1);
 
+        // ----- highs and lows
+        double h20 = 0, l20 = 1e9;
+        for (int i = up.values.length - 20; i < up.values.length; i++) {
+            h20 = Math.max(h20, up.hi[i]);
+            l20 = Math.min(l20, up.lo[i]);
+        }
+        System.out.println("      " + Rating.levels(ru).replace("\n", " | "));
+        check("the 20-bar high and low are reported", ru.hi20 == h20 && ru.lo20 == l20);
+        check("swing high sits above swing low", ru.swingHi > ru.swingLo);
+
         // ----- reading from the top down
         Rating.Result[] mix = new Rating.Result[Rating.TF.length];
         for (int i = 0; i < mix.length; i++) {

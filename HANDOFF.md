@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v57**.
+- Latest release: **v58**.
 
 ## Standing rules
 
@@ -556,6 +556,9 @@ player name and uninstall.
 - **Overnight price.** Yahoo's site shows an overnight quote beside the close (owner's screenshot) though its chart has none. `MarketData.extendedQuote(symbol)` does Yahoo's cookie + crumb handshake (fc.yahoo.com → /v1/test/getcrumb → /v7/finance/quote) and `parseQuote` picks the newest non-regular `*MarketPrice` whose `*MarketTime` is after the regular close, whatever its prefix (pre, post, overnight). Outside regular hours the full chart's title appends e.g. "· Overnight 647.21 (−0.99%) 10:00 PM ET" plus bid/ask when present. **Untested against the live endpoint** (no network to Yahoo from the build machine; the overnight field's exact name is a guess the parser doesn't depend on). Fails silently to the old "last trade ... (no overnight feed)" text.
 - **Checks:** `TRating` (now also `regularOnly` and `tfOf`). Stubs need `BAR_D`, `BAR_M`.
 - **Not checked on a phone:** the swipe feel, the quote handshake.
+
+### v58: highs and lows in the rating
+- `Rating.Result` carries `hi20` / `lo20` (last 20 bars, current one included) and `swingHi` / `swingLo` (latest swings from `Rating.swings`). `Rating.levels(r)` formats them; both rating views show them under each timeframe's score.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

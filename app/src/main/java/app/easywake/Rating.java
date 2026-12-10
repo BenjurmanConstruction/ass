@@ -194,6 +194,22 @@ final class Rating {
         final List<String> down = new ArrayList<>();
         /** Things worth knowing that don't move the score, like a stretched RSI. */
         final List<String> notes = new ArrayList<>();
+        /** The high and low of the last 20 bars (this bar included). */
+        double hi20 = Double.NaN, lo20 = Double.NaN;
+        /** The most recent swing high and swing low, NaN if none were found. */
+        double swingHi = Double.NaN, swingLo = Double.NaN;
+    }
+
+    /** "High 655.20 · Low 643.10 (last 20 bars)", then the last swings when there are any. */
+    static String levels(Result r) {
+        if (r == null || !r.ok || Double.isNaN(r.hi20)) return "";
+        String s = "High " + FullChart.price(r.hi20) + "  \u00b7  Low " + FullChart.price(r.lo20)
+                + "  (last 20 bars)";
+        if (!Double.isNaN(r.swingHi) && !Double.isNaN(r.swingLo)) {
+            s += "\nLast swing high " + FullChart.price(r.swingHi) + "  \u00b7  swing low "
+                    + FullChart.price(r.swingLo);
+        }
+        return s;
     }
 
     private Rating() {}
@@ -371,6 +387,8 @@ final class Rating {
         // ----- Structure: are the swings stepping up or down?
         double[] sw = swings(s.hi, s.lo);
         if (sw != null) {
+            r.swingHi = sw[1];
+            r.swingLo = sw[3];
             possible += 9;
             boolean hh = sw[1] > sw[0], hl = sw[3] > sw[2];
             boolean lh = sw[1] < sw[0], ll = sw[3] < sw[2];
@@ -389,6 +407,8 @@ final class Rating {
             top20 = Math.max(top20, s.hi[i]);
             bot20 = Math.min(bot20, s.lo[i]);
         }
+        r.hi20 = Math.max(top20, s.hi[n - 1]);
+        r.lo20 = Math.min(bot20, s.lo[n - 1]);
         possible += 8;
         if (last > top20) {
             sum += 8;

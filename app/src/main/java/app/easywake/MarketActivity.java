@@ -296,7 +296,7 @@ public class MarketActivity extends Activity {
 
         c.chart = new ChartView(this);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, big ? 120 : 80));
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, big ? 140 : 104));
         cp.topMargin = Ui.dp(this, 8);
         card.addView(c.chart, cp);
 
@@ -632,6 +632,8 @@ public class MarketActivity extends Activity {
         private final Paint base = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private final Path area = new Path();
+        private final Paint gauge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF pill = new android.graphics.RectF();
         private int color = Ui.SUB;
 
         /** Swiping: the card decides what a swipe, a tap and a long press do. */
@@ -843,6 +845,38 @@ public class MarketActivity extends Activity {
 
             line.setColor(color);
             cv.drawPath(path, line);
+
+            // The gauge: see-through bars at the high, the middle and the low, each with its
+            // price, so you can tell at a glance where the line sits in its range.
+            double hi = -Double.MAX_VALUE, lo = Double.MAX_VALUE;
+            for (double v : values) {
+                if (v > hi) hi = v;
+                if (v < lo) lo = v;
+            }
+            if (hi > lo) {
+                double[] lv = {hi, (hi + lo) / 2, lo};
+                float bar = Ui.dp(getContext(), 3);
+                float ts = Ui.dp(getContext(), 10);
+                gauge.setTextSize(ts);
+                for (int k = 0; k < 3; k++) {
+                    float y = padY + (float) (usable * (1 - (lv[k] - min) / span));
+                    gauge.setStyle(Paint.Style.FILL);
+                    gauge.setColor(k == 1 ? 0x20FFFFFF : 0x30FFFFFF);
+                    cv.drawRect(0, y - bar / 2, w, y + bar / 2, gauge);
+                    String t = MarketData.fmt(lv[k]);
+                    float tw = gauge.measureText(t);
+                    // High's price hangs under its bar, low's sits on top, middle's is centered.
+                    float ty = k == 0 ? y + bar + ts : k == 2 ? y - bar - ts * 0.25f
+                            : y + ts * 0.36f;
+                    float px = Ui.dp(getContext(), 5);
+                    gauge.setColor(0x99000000);
+                    // On the left, over the oldest prices, so the newest stay clear.
+                    pill.set(0, ty - ts, tw + 2 * px, ty + ts * 0.32f);
+                    cv.drawRoundRect(pill, px, px, gauge);
+                    gauge.setColor(0xD9FFFFFF);
+                    cv.drawText(t, px, ty, gauge);
+                }
+            }
             if (layer >= 0) cv.restoreToCount(layer);
         }
     }

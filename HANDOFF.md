@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v58**.
+- Latest release: **v59**.
 
 ## Standing rules
 
@@ -559,6 +559,10 @@ player name and uninstall.
 
 ### v58: highs and lows in the rating
 - `Rating.Result` carries `hi20` / `lo20` (last 20 bars, current one included) and `swingHi` / `swingLo` (latest swings from `Rating.swings`). `Rating.levels(r)` formats them; both rating views show them under each timeframe's score.
+
+### v59: high / middle / low gauge on Market line charts
+- `MarketActivity.ChartView` draws three see-through 3dp bars across each card's chart at the range's high, midpoint and low, each with its price in a dark pill on the left edge (so the newest prices stay clear). Cards are a little taller (104dp, 140dp for the big ones).
+- Owner reports the overnight quote line (v57) still doesn't show; he'll use Nasdaq futures (NQ=F, already in the extras list) overnight. Not investigated further: needs a device log of what `extendedQuote` gets back.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

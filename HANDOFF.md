@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v59**.
+- Latest release: **v60**.
 
 ## Standing rules
 
@@ -563,6 +563,9 @@ player name and uninstall.
 ### v59: high / middle / low gauge on Market line charts
 - `MarketActivity.ChartView` draws three see-through 3dp bars across each card's chart at the range's high, midpoint and low, each with its price in a dark pill on the left edge (so the newest prices stay clear). Cards are a little taller (104dp, 140dp for the big ones).
 - Owner reports the overnight quote line (v57) still doesn't show; he'll use Nasdaq futures (NQ=F, already in the extras list) overnight. Not investigated further: needs a device log of what `extendedQuote` gets back.
+
+### v60: shorter full-chart title
+- Owner asked for the "last trade 7:59 PM ET (no overnight feed)" text to go: it crowded the top bar. Removed. The title now adds at most a short session word ("· After hours") or, if the quote line ever answers, "· Overnight 647.21 (−0.99%)" with no time or bid/ask.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

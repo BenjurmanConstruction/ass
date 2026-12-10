@@ -829,10 +829,6 @@ public class FullChartActivity extends Activity {
             if (!Double.isNaN(q.pct)) {
                 t += String.format(Locale.US, " (%s%.2f%%)", q.pct >= 0 ? "+" : "", q.pct);
             }
-            t += " " + f.format(new java.util.Date(q.time + s.gmtOffset * 1000L)) + " ET";
-            if (!Double.isNaN(q.bid) && !Double.isNaN(q.ask) && q.bid > 0 && q.ask > 0) {
-                t += "  bid " + FullChart.price(q.bid) + " / ask " + FullChart.price(q.ask);
-            }
         } else if (MarketData.intraday(st.bar) && s.sesStart >= 0 && s.times[n - 1] > 0) {
             long age = System.currentTimeMillis() - s.times[n - 1];
             boolean lastReg = FullChart.inSession(s, s.times[n - 1]);
@@ -844,8 +840,7 @@ public class FullChartActivity extends Activity {
                 String at = f.format(new java.util.Date(s.times[n - 1] + s.gmtOffset * 1000L));
                 String now = FullChart.sessionName(s, System.currentTimeMillis());
                 if (age > 20 * 60000L) {
-                    t += "  \u00b7 last trade " + at + " ET"
-                            + (now.equals("OVERNIGHT") && !nowReg ? " (no overnight feed)" : "");
+                    // An old price: say nothing more; the top bar has no room to spare.
                 } else if (!lastReg) {
                     String sn = FullChart.sessionName(s, s.times[n - 1]);
                     t += "  \u00b7 " + sn.charAt(0) + sn.substring(1).toLowerCase(Locale.US);

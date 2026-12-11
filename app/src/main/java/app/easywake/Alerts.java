@@ -28,8 +28,13 @@ final class Alerts {
     private static final int CODE_BASE = 700000;
     static final int MAX = 12;
 
+    static final int PRICE = 0, RATING = 1;
+
     static final class Item {
         int id;
+        /** PRICE: price is a price. RATING: price is a rating level, tf a Rating timeframe. */
+        int kind = PRICE;
+        int tf = 1;
         String symbol = "";
         /** True: alert when the price rises to the target. False: when it falls to it. */
         boolean above = true;
@@ -56,6 +61,8 @@ final class Alerts {
                 it.price = o.optDouble("price", 0);
                 it.on = o.optBoolean("on", true);
                 it.note = o.optString("note");
+                it.kind = o.optInt("kind", PRICE);
+                it.tf = Math.max(0, Math.min(Rating.TF.length - 1, o.optInt("tf", 1)));
                 out.add(it);
             }
         } catch (Exception ignored) {
@@ -74,6 +81,8 @@ final class Alerts {
                 o.put("price", it.price);
                 o.put("on", it.on);
                 o.put("note", it.note);
+                o.put("kind", it.kind);
+                o.put("tf", it.tf);
                 arr.put(o);
             }
         } catch (Exception ignored) {
@@ -89,7 +98,34 @@ final class Alerts {
     }
 
     static String describe(Item it) {
+        if (it.kind == RATING) {
+            return it.symbol + " " + Rating.TF_NAME[it.tf].toLowerCase(Locale.US) + " rating "
+                    + (it.above ? "rises to " : "falls to ") + Rating.signed((int) it.price);
+        }
         return it.symbol + (it.above ? " rises to " : " falls to ") + MarketData.fmt(it.price);
+    }
+
+    /** A value key: one download per ticker for prices, one per ticker and timeframe for ratings. */
+    private static String key(Item it) {
+        return it.kind == RATING ? it.symbol + "|" + it.tf : it.symbol;
+    }
+
+    private static String show(Item it, double v) {
+        return it.kind == RATING ? Rating.signed((int) Math.round(v)) : MarketData.fmt(v);
+    }
+
+    /** The newest price, or the rating right now, for one alert (NaN if it can't be had). */
+    private static double value(Item it) {
+        if (it.kind != RATING) {
+            MarketData.Series s = MarketData.fetch(
+                    new MarketData.Sym(it.symbol, it.symbol, null), 0);
+            return s.ok() ? s.last : Double.NaN;
+        }
+        MarketData.Series s = MarketData.fetchInterval(it.symbol, Rating.TF_INTERVAL[it.tf],
+                Rating.TF_RANGE[it.tf]);
+        if (it.tf == Rating.TF_4H) s = Rating.fourHour(s);
+        Rating.Result r = Rating.rate(Rating.regularOnly(s), Rating.vwapOk(it.tf));
+        return r.ok ? r.score : Double.NaN;
     }
 
     /** Asks Android to run the check about every 15 minutes while any alert is waiting. */
@@ -122,17 +158,17 @@ final class Alerts {
      */
     static int check(Context c) {
         List<Item> items = load(c);
+        Rating.setWeights(Prefs.getString(c, "rateW"));
         Map<String, Double> prices = new HashMap<>();
         boolean anyWaiting = false;
         boolean anyPrice = false;
         for (Item it : items) {
             if (!it.on) continue;
             anyWaiting = true;
-            if (prices.containsKey(it.symbol)) continue;
-            MarketData.Series s = MarketData.fetch(
-                    new MarketData.Sym(it.symbol, it.symbol, null), 0);
-            prices.put(it.symbol, s.ok() ? s.last : Double.NaN);
-            anyPrice |= s.ok();
+            if (prices.containsKey(key(it))) continue;
+            double v = value(it);
+            prices.put(key(it), v);
+            anyPrice |= !Double.isNaN(v);
         }
         if (!anyWaiting) return 0;
         if (!anyPrice) return -1;
@@ -143,16 +179,16 @@ final class Alerts {
         String now = new SimpleDateFormat("EEE h:mm a", Locale.US).format(new Date());
         for (Item it : items) {
             if (!it.on) continue;
-            Double p = prices.get(it.symbol);
+            Double p = prices.get(key(it));
             if (p == null || Double.isNaN(p)) continue;
             boolean reached = it.above ? p >= it.price : p <= it.price;
             if (reached) {
                 it.on = false;
-                it.note = "Reached " + MarketData.fmt(p) + " on " + now;
+                it.note = "Reached " + show(it, p) + " on " + now;
                 notify(c, it, p);
                 hits++;
             } else {
-                it.note = "Last check " + now + ": " + MarketData.fmt(p);
+                it.note = "Last check " + now + ": " + show(it, p);
             }
         }
         save(c, items);
@@ -169,11 +205,17 @@ final class Alerts {
                 new Intent(c, ChartActivity.class)
                         .putExtra("symbol", it.symbol).putExtra("name", it.symbol),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        String text = it.symbol + " is at " + MarketData.fmt(price) + ". Your alert was "
+        String text = it.kind == RATING
+                ? it.symbol + "'s " + Rating.TF_NAME[it.tf].toLowerCase(Locale.US)
+                + " setup rating is now " + show(it, price) + " ("
+                + Rating.label((int) Math.round(price)) + "). Your alert was "
+                + (it.above ? "at or above " : "at or below ") + show(it, it.price) + "."
+                : it.symbol + " is at " + MarketData.fmt(price) + ". Your alert was "
                 + (it.above ? "at or above " : "at or below ") + MarketData.fmt(it.price) + ".";
         Notification n = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_alarm)
-                .setContentTitle("Price alert: " + it.symbol)
+                .setContentTitle((it.kind == RATING ? "Rating alert: " : "Price alert: ")
+                        + it.symbol)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setAutoCancel(true)

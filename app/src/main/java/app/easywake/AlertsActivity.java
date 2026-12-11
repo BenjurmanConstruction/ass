@@ -62,6 +62,21 @@ public class AlertsActivity extends Activity {
             }
         });
         root.addView(add, Ui.full(this, 10));
+        if (Tree.owned(this, "m_rating")) {
+            Button rate = Ui.button(this, "+  New setup rating alert", false);
+            rate.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    RateTools.alert(AlertsActivity.this, null, new Runnable() {
+                        @Override
+                        public void run() {
+                            paint();
+                        }
+                    });
+                }
+            });
+            root.addView(rate, Ui.full(this, 10));
+        }
 
         setContentView(root);
         Bg.apply(this, root);

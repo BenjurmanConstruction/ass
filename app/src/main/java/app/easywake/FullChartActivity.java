@@ -80,6 +80,8 @@ public class FullChartActivity extends Activity {
         st.rateSel = clampInt(Prefs.getInt(this, "fcRateTf", Rating.DEFAULT_TF), 0,
                 Rating.TF.length - 1);
         loadLines();
+        RateTools.init(this);
+        st.showRateLine = unlocked && Prefs.getInt(this, "fcRateLine", 0) == 1;
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(FullChart.BG);
@@ -216,7 +218,7 @@ public class FullChartActivity extends Activity {
         rateChip.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (unlocked) showRating();
+                if (unlocked) rateHub();
                 else locked();
             }
         });
@@ -379,6 +381,172 @@ public class FullChartActivity extends Activity {
         else showThisTf();
     }
 
+    // ------------------------------------------------------------------ rating: the menu
+
+    private MarketData.Series benchS;
+    private int benchBar = -1;
+    private long benchAt;
+    private int histToken;
+
+    /** Whether VWAP counts on the timeframe on screen. */
+    private boolean vwNow() {
+        int tf = Rating.tfOf(MarketData.BAR_LABELS[st.bar]);
+        return MarketData.intraday(st.bar) && (tf < 0 || Rating.vwapOk(tf));
+    }
+
+    /** The market's bars for this timeframe, when they're loaded and fair to use. */
+    private MarketData.Series benchNow() {
+        return replayFull == null && benchBar == st.bar && RateTools.hasBench(symbol)
+                ? benchS : null;
+    }
+
+    /** The rating of the chart on screen, regular hours only, weighed against the market. */
+    private Rating.Result rateNow() {
+        return Rating.rate(Rating.regularOnly(st.s), vwNow(), benchNow(), RateTools.BENCH);
+    }
+
+    private String marketWarning(Rating.Result r) {
+        MarketData.Series b = benchNow();
+        if (b == null) return "";
+        return Rating.marketWarning(r, Rating.rate(b, vwNow()), RateTools.BENCH);
+    }
+
+    /** Fetches the market's bars for the timeframe on screen, at most every two minutes. */
+    private void loadBench() {
+        if (!unlocked || MarketData.netOff || replayFull != null
+                || !RateTools.hasBench(symbol)) return;
+        final int bar = st.bar;
+        long now = System.currentTimeMillis();
+        if (benchBar == bar && now - benchAt < 120000) return;
+        benchAt = now;
+        benchBar = bar;
+        benchS = null;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final MarketData.Series s = Rating.regularOnly(
+                        MarketData.fetchBars(RateTools.BENCH, bar, false));
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (bar == st.bar && s != null && s.ok()) benchS = s;
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** Works out the rating at each recent bar for the panel under the chart. */
+    private void loadRateLine() {
+        if (!st.showRateLine || st.n() < 60) return;
+        final MarketData.Series s = st.s;
+        final boolean vw = vwNow();
+        final int token = ++histToken;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final int[] h = Rating.historyOn(s, vw, 320);
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (token != histToken || st.s != s) return;
+                        st.rateHist = h;
+                        chart.invalidate();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** Everything the rating can do, with the headline of each on its row. */
+    private void rateHub() {
+        if (st.n() < 2) {
+            status("The chart is still loading.", 2000);
+            return;
+        }
+        final String bar = MarketData.BAR_LABELS[st.bar];
+        Rating.Result r = rateNow();
+        String here = bar + " chart: " + (r.ok ? Rating.label(r.score) + " "
+                + Rating.signed(r.score) + "  \u00b7  " + Rating.setup(r) : r.why);
+        String top = "Top-down, weekly to " + Rating.TF[st.rateSel];
+        if (rates != null && replayFull == null) {
+            Rating.Summary sum = Rating.summarize(rates, st.rateSel);
+            top += ": " + sum.line + " (" + Rating.signed(sum.score) + ")";
+        }
+        final String[] items = {here, top,
+                "Long-term dip check (for investing)",
+                "Track record: has the rating worked on this chart?",
+                (st.showRateLine ? "Hide" : "Show") + " the rating history under the chart",
+                (st.showRate ? "Hide" : "Show") + " the rating strip",
+                "Scan my watchlist for the best setups",
+                "Alert me when this rating flips",
+                "Weights: what counts for how much"};
+        new AlertDialog.Builder(this).setTitle(symbol + "  setup rating")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dlg, int which) {
+                        hideBars();
+                        boolean replay = replayFull != null;
+                        if (replay && (which == 1 || which == 2 || which == 6 || which == 7)) {
+                            status("That's off during a replay: it would show the future.",
+                                    3500);
+                            return;
+                        }
+                        switch (which) {
+                            case 0:
+                                showThisTf();
+                                break;
+                            case 1:
+                                showTopDown();
+                                break;
+                            case 2:
+                                RateTools.dip(FullChartActivity.this, symbol);
+                                break;
+                            case 3: {
+                                int tf = Rating.tfOf(bar);
+                                RateTools.track(FullChartActivity.this, symbol,
+                                        replay ? replayFull : st.s, vwNow(),
+                                        tf >= 0 ? Rating.TF_NAME[tf] : "Monthly");
+                                break;
+                            }
+                            case 4:
+                                st.showRateLine = !st.showRateLine;
+                                Prefs.putInt(FullChartActivity.this, "fcRateLine",
+                                        st.showRateLine ? 1 : 0);
+                                st.rateHist = null;
+                                loadRateLine();
+                                chart.invalidate();
+                                break;
+                            case 5:
+                                st.showRate = !st.showRate;
+                                if (!replay) {
+                                    Prefs.putInt(FullChartActivity.this, "fcRate",
+                                            st.showRate ? 1 : 0);
+                                }
+                                chart.invalidate();
+                                break;
+                            case 6:
+                                startActivity(new android.content.Intent(
+                                        FullChartActivity.this, ScanActivity.class));
+                                break;
+                            case 7:
+                                RateTools.alert(FullChartActivity.this, symbol, null);
+                                break;
+                            default:
+                                RateTools.weights(FullChartActivity.this, new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        st.rateHist = null;
+                                        loadRateLine();
+                                        loadRatings();
+                                        chart.invalidate();
+                                    }
+                                });
+                        }
+                    }
+                }).show();
+    }
+
     /** The rating for the timeframe on screen only, worked out from the bars already loaded. */
     private void showThisTf() {
         String label = MarketData.BAR_LABELS[st.bar];
@@ -388,13 +556,15 @@ public class FullChartActivity extends Activity {
         if (st.n() < 2) {
             sb.append("The chart is still loading.");
         } else {
-            Rating.Result r = Rating.rate(Rating.regularOnly(st.s),
-                    MarketData.intraday(st.bar) && (tf < 0 || Rating.vwapOk(tf)));
+            Rating.Result r = rateNow();
             if (!r.ok) {
                 sb.append(r.why).append('.');
             } else {
                 sb.append(Rating.label(r.score)).append("  ").append(Rating.signed(r.score))
+                        .append("\n").append(Rating.setup(r))
                         .append("\n").append(Rating.levels(r)).append("\n\n");
+                String warn = marketWarning(r);
+                if (!warn.isEmpty()) sb.append(warn).append("\n\n");
                 reasons(sb, r);
                 sb.append("\nThis is the ").append(tfName.toLowerCase(Locale.US))
                         .append(" chart on its own, regular hours only. Tap \"Top-down\" to "
@@ -623,7 +793,8 @@ public class FullChartActivity extends Activity {
                     + "from charts.", 4000);
             return;
         }
-        PaperTrade.ticket(this, symbol, lastPrice(), new Runnable() {
+        PaperTrade.ticket(this, symbol, lastPrice(), unlocked ? Rating.plan(rateNow(),
+                lastPrice(), true) : null, new Runnable() {
             @Override
             public void run() {
                 paintTrades();
@@ -770,6 +941,8 @@ public class FullChartActivity extends Activity {
         st.cross = -1;
         st.home(chart.getWidth() > 0 ? chart.getWidth() : 1000, d);
         st.clamp();
+        st.rateHist = null;
+        loadRateLine();
         paintTitle();
         paintTrades();
         status("Replay: the candles after this one are hidden. Next shows one more. Trades "
@@ -824,6 +997,7 @@ public class FullChartActivity extends Activity {
         if (following) st.end += 1;
         st.clamp();
         if (st.cross >= 0) st.cross = -1;
+        loadRateLine();
         paintTitle();
         if (!ev.isEmpty()) {
             Paper.save(this, rbook);
@@ -924,6 +1098,27 @@ public class FullChartActivity extends Activity {
         wrap.addView(dollars);
         wrap.addView(stop);
         wrap.addView(target);
+        if (unlocked) {
+            final Rating.Result rr = rateNow();
+            LinearLayout sug = new LinearLayout(this);
+            for (final boolean side : new boolean[]{true, false}) {
+                final double[] plan = Rating.plan(rr, px, side);
+                if (plan == null) continue;
+                android.widget.Button b = new android.widget.Button(this);
+                b.setAllCaps(false);
+                b.setTextSize(12);
+                b.setText("Suggest for a " + (side ? "buy" : "short"));
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        stop.setText(FullChart.price(plan[0]).replace(",", ""));
+                        target.setText(FullChart.price(plan[1]).replace(",", ""));
+                    }
+                });
+                sug.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+            wrap.addView(sug);
+        }
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(wrap);
         DialogInterface.OnClickListener go = new DialogInterface.OnClickListener() {
@@ -946,8 +1141,7 @@ public class FullChartActivity extends Activity {
                 }
                 if (replayFirstId == 0) replayFirstId = t.id;
                 t.tf = MarketData.BAR_LABELS[st.bar];
-                Rating.Result r = Rating.rate(Rating.regularOnly(st.s),
-                        MarketData.intraday(st.bar));
+                Rating.Result r = rateNow();
                 if (r.ok) t.rating = r.score;
                 t.minuteOfDay = FullChart.minuteOfDay(st.s, bar);
                 Paper.save(FullChartActivity.this, rbook);
@@ -1198,6 +1392,7 @@ public class FullChartActivity extends Activity {
             if (!fresh) return;
             endReplay(false);
         }
+        if (fresh) st.rateHist = null;
         final int token = ++loadToken;
         final int bar = st.bar;
         final boolean ext = st.ext;
@@ -1256,6 +1451,8 @@ public class FullChartActivity extends Activity {
         chart.invalidate();
         scheduleRefresh();
         loadExtQuote();
+        loadBench();
+        loadRateLine();
     }
 
     /** The newest extended-hours quote for this ticker, or null. */
@@ -1509,8 +1706,9 @@ public class FullChartActivity extends Activity {
             boolean vol = (st.ind & FullChart.VOL) != 0;
             float h = getHeight(), timeH = 20 * d;
             float pTop = FullChart.priceTop(st, d);
-            float volH = vol ? (h - pTop - timeH) * 0.18f : 0;
-            float pBot = h - timeH - volH - (vol ? 6 * d : 4 * d);
+            float base = h - timeH - FullChart.ratePaneH(st, h, d);
+            float volH = vol ? (base - pTop) * 0.18f : 0;
+            float pBot = base - volH - (vol ? 6 * d : 4 * d);
             return max - (y - pTop) / (pBot - pTop) * (max - min);
         }
 

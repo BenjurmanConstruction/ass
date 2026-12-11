@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v62**.
+- Latest release: **v63**.
 
 ## Standing rules
 
@@ -605,6 +605,38 @@ player name and uninstall.
 - v61's "Practice trading desk" is now `TrainerActivity`, "Replay trainer review" in Market's
   Tools: stats, insights and log for replay trades.
 - Tests: `tools/paper-check/TGuards.java` (25 checks), `TPaper.java` (50).
+
+## v63: setup rating grows up (scanner, proof, history, names, dips, alerts, weights)
+
+All rating maths stays in `Rating.java` (pure Java); `RateTools.java` holds the dialogs.
+- **Rating menu.** The Rating chip on the full-screen chart opens one list (`rateHub`): this
+  chart, top-down, long-term dip check, track record, rating history panel, strip, scanner,
+  flip alert, weights.
+- **More inputs.** RSI divergence, stretch from the 20 average (in bar-sizes, leans against
+  the move past 2.5), and strength against the market (`RateTools.BENCH` = QQQ, last 20 bars;
+  skipped for indexes, index funds, futures, crypto). `Rating.marketWarning` flags a bullish
+  stock in a bearish market and the reverse.
+- **Setup names** (`Rating.setup`): breakout, pullback to the 20 in an uptrend, extended,
+  chop, and so on.
+- **Weights** (`Rating.W`, nine groups, pref `rateW` as percents). `RateTools.init(ctx)` must
+  run before rating anywhere new (chart, scanner and the alert job already do).
+- **Track record** (`Rating.backtest`): at each of the last 500 bars the rating is rebuilt
+  from only the bars up to then (260-bar look-back) and compared with price 5 and 10 bars
+  later, by band, with a plain verdict. No market comparison in it.
+- **Rating history panel** (`State.showRateLine`, pref `fcRateLine`, off by default):
+  green/red bars under the chart from `Rating.historyOn`. Works in replay.
+- **Long-term dip score** (`Rating.dip`, two years of daily bars, 0-100): quality of the long
+  trend, discount from the 52-week high, timing. A broken long trend is capped at 35
+  ("falling knife"); under 5% off the high is "no dip". Price only, and the text says so.
+- **Scanner** (`ScanActivity`, Market > Tools > Setup scanner, needs `m_rating`): watchlist
+  plus held tickers; daily / weekly / 1 hour / 15 minute; sorted best setups, weakest, or
+  long-term dips.
+- **Suggested stop and target** (`Rating.plan`): last swing if it's 0.5 to 4 bar-sizes away,
+  else 1.5 bar-sizes; target 2 to 1. One optional button on both tickets.
+- **Rating alerts**: `Alerts.Item.kind = RATING` with a timeframe; same 15-minute background
+  job as price alerts. Set from the rating menu or the Alerts screen.
+- Tests: `tools/rating-check/TRating2.java` (37 checks); preview `tools/chart-preview/PrevHist.java`.
+- Not checkable off the phone: live downloads in the scanner, the dialogs, alert timing.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

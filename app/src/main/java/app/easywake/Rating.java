@@ -198,6 +198,14 @@ final class Rating {
         double hi20 = Double.NaN, lo20 = Double.NaN;
         /** The most recent swing high and swing low, NaN if none were found. */
         double swingHi = Double.NaN, swingLo = Double.NaN;
+        /** Pieces the setup name and the trade plan are built from. */
+        double atr, m20, m50, adx = Double.NaN, rsi = Double.NaN, stretch, relVol = Double.NaN;
+        /** Percent ahead of (or behind) the market over the last 20 bars, NaN if not compared. */
+        double rs = Double.NaN;
+        /** +1 the averages are stacked up and price is over them, -1 the reverse, 0 neither. */
+        int trend;
+        boolean brokeUp, brokeDown, macdRising;
+        double last;
     }
 
     /** "High 655.20 · Low 643.10 (last 20 bars)", then the last swings when there are any. */
@@ -274,8 +282,91 @@ final class Rating {
         return count == 0 ? 0 : sum / count;
     }
 
+    /** What each part of the rating is called, and how much each counts (1 = normal). */
+    static final String[] W_NAMES = {"Moving averages", "Trend strength (ADX)",
+            "Higher highs / lower lows", "Breakouts", "Momentum (RSI, MACD)", "VWAP", "Volume",
+            "Stretch from the 20 average", "Strength against the market"};
+    static final double[] W = {1, 1, 1, 1, 1, 1, 1, 1, 1};
+
+    /** Reads weights saved as "100,150,0,..." (percent); anything odd leaves them at normal. */
+    static void setWeights(String raw) {
+        java.util.Arrays.fill(W, 1);
+        if (raw == null || raw.isEmpty()) return;
+        String[] f = raw.split(",");
+        for (int i = 0; i < W.length && i < f.length; i++) {
+            try {
+                W[i] = Math.max(0, Math.min(300, Integer.parseInt(f[i].trim()))) / 100.0;
+            } catch (Exception e) {
+                W[i] = 1;
+            }
+        }
+    }
+
+    static String weightsText() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < W.length; i++) {
+            sb.append(i == 0 ? "" : ",").append((int) Math.round(W[i] * 100));
+        }
+        return sb.toString();
+    }
+
+    /** RSI 14 for every bar (50 until there are enough bars). */
+    static double[] rsiSeries(double[] c) {
+        int n = c.length;
+        double[] out = new double[n];
+        java.util.Arrays.fill(out, 50);
+        if (n < 16) return out;
+        double gain = 0, loss = 0;
+        for (int i = 1; i <= 14; i++) {
+            double ch = c[i] - c[i - 1];
+            if (ch > 0) gain += ch;
+            else loss -= ch;
+        }
+        gain /= 14;
+        loss /= 14;
+        out[14] = gain + loss == 0 ? 50 : 100 * gain / (gain + loss);
+        for (int i = 15; i < n; i++) {
+            double ch = c[i] - c[i - 1];
+            gain = (gain * 13 + Math.max(0, ch)) / 14;
+            loss = (loss * 13 + Math.max(0, -ch)) / 14;
+            out[i] = gain + loss == 0 ? 50 : 100 * gain / (gain + loss);
+        }
+        return out;
+    }
+
+    /** Where the last two swing highs and lows are: {high before, last high, low before,
+     * last low} as bar numbers, or null. Same rule as swings(). */
+    static int[] swingIdx(double[] hi, double[] lo) {
+        int n = hi.length;
+        int h1 = -1, h0 = -1, l1 = -1, l0 = -1;
+        for (int i = n - 4; i >= Math.max(3, n - 80); i--) {
+            boolean top = true, bottom = true;
+            for (int k = 1; k <= 3; k++) {
+                if (hi[i] <= hi[i - k] || hi[i] < hi[i + k]) top = false;
+                if (lo[i] >= lo[i - k] || lo[i] > lo[i + k]) bottom = false;
+            }
+            if (top) {
+                if (h1 < 0) h1 = i;
+                else if (h0 < 0) h0 = i;
+            }
+            if (bottom) {
+                if (l1 < 0) l1 = i;
+                else if (l0 < 0) l0 = i;
+            }
+            if (h0 >= 0 && l0 >= 0) break;
+        }
+        if (h0 < 0 || l0 < 0) return null;
+        return new int[]{h0, h1, l0, l1};
+    }
+
     /** Rates one set of bars. intraday says whether VWAP means anything for them. */
     static Result rate(MarketData.Series s, boolean intraday) {
+        return rate(s, intraday, null, "");
+    }
+
+    /** The same, also weighing the last 20 bars against the market (bench, same timeframe). */
+    static Result rate(MarketData.Series s, boolean intraday, MarketData.Series bench,
+                       String benchName) {
         Result r = new Result();
         if (s == null || !s.ok() || s.hi.length != s.values.length) {
             r.why = "No data";
@@ -288,78 +379,84 @@ final class Rating {
             return r;
         }
         double last = c[n - 1];
+        r.last = last;
         double sum = 0, possible = 0;
 
-        // ----- Trend
+// ----- Trend
         double[] ma20 = FullChart.sma(c, 20);
         double[] ma50 = FullChart.sma(c, 50);
         double m20 = ma20[n - 1], m50 = ma50[n - 1];
         double[] ma9 = FullChart.sma(c, 9);
         double m9 = ma9[n - 1];
-        possible += 7;
+        possible += 7 * W[0];
         if (last > m9) {
-            sum += 7;
+            sum += (7) * W[0];
             r.up.add("Price is above its 9-bar average");
         } else if (last < m9) {
-            sum -= 7;
+            sum -= (7) * W[0];
             r.down.add("Price is below its 9-bar average");
         }
-        possible += 7;
+        possible += 7 * W[0];
         if (m9 > m20) {
-            sum += 7;
+            sum += (7) * W[0];
             r.up.add("The 9 average is above the 20: short-term trend is up");
         } else if (m9 < m20) {
-            sum -= 7;
+            sum -= (7) * W[0];
             r.down.add("The 9 average is below the 20: short-term trend is down");
         }
         if (n >= 200) {
             double m200 = FullChart.sma(c, 200)[n - 1];
-            possible += 9;
+            possible += 9 * W[0];
             if (last > m200) {
-                sum += 9;
+                sum += (9) * W[0];
                 r.up.add("Price is above its 200-bar average");
             } else if (last < m200) {
-                sum -= 9;
+                sum -= (9) * W[0];
                 r.down.add("Price is below its 200-bar average");
             }
-            possible += 6;
+            possible += 6 * W[0];
             if (m50 > m200) {
-                sum += 6;
+                sum += (6) * W[0];
                 r.up.add("The 50 average is above the 200: the long trend is up");
             } else if (m50 < m200) {
-                sum -= 6;
+                sum -= (6) * W[0];
                 r.down.add("The 50 average is below the 200: the long trend is down");
             }
         }
-        possible += 12;
+        possible += 12 * W[0];
         if (last > m20) {
-            sum += 12;
+            sum += (12) * W[0];
             r.up.add("Price is above its 20-bar average");
         } else if (last < m20) {
-            sum -= 12;
+            sum -= (12) * W[0];
             r.down.add("Price is below its 20-bar average");
         }
-        possible += 12;
+        possible += 12 * W[0];
         if (last > m50) {
-            sum += 12;
+            sum += (12) * W[0];
             r.up.add("Price is above its 50-bar average");
         } else if (last < m50) {
-            sum -= 12;
+            sum -= (12) * W[0];
             r.down.add("Price is below its 50-bar average");
         }
-        possible += 8;
+        possible += 8 * W[0];
         if (m20 > m50) {
-            sum += 8;
+            sum += (8) * W[0];
             r.up.add("The 20 average is above the 50: the trend is up");
         } else if (m20 < m50) {
-            sum -= 8;
+            sum -= (8) * W[0];
             r.down.add("The 20 average is below the 50: the trend is down");
         }
         double atr = atr(s.hi, s.lo, c);
-        possible += 8;
+        r.atr = atr;
+        r.m20 = m20;
+        r.m50 = m50;
+        r.trend = m20 > m50 && last > m50 ? 1 : m20 < m50 && last < m50 ? -1 : 0;
+        if (atr > 0) r.stretch = (last - m20) / atr;
+        possible += 8 * W[0];
         if (atr > 0) {
             double slope = clamp((m20 - ma20[n - 6]) / atr / 0.5);
-            sum += slope * 8;
+            sum += (slope * 8) * W[0];
             if (slope >= 0.5) r.up.add("The 20 average is rising");
             else if (slope <= -0.5) r.down.add("The 20 average is falling");
         }
@@ -367,11 +464,12 @@ final class Rating {
         // ----- How strong the trend is, and which side has it
         double[] dm = adx(s.hi, s.lo, c);
         if (dm != null) {
-            possible += 10;
+            r.adx = dm[0];
+            possible += 10 * W[1];
             double strength = clamp((dm[0] - 12) / 13);
             if (strength > 0 && dm[1] != dm[2]) {
                 boolean bulls = dm[1] > dm[2];
-                sum += (bulls ? 1 : -1) * Math.max(0, strength) * 10;
+                sum += ((bulls ? 1 : -1) * Math.max(0, strength) * 10) * W[1];
                 if (dm[0] >= 25) {
                     (bulls ? r.up : r.down).add(String.format(Locale.US,
                             "ADX %.0f: a strong trend, and %s are driving it", dm[0],
@@ -389,14 +487,14 @@ final class Rating {
         if (sw != null) {
             r.swingHi = sw[1];
             r.swingLo = sw[3];
-            possible += 9;
+            possible += 9 * W[2];
             boolean hh = sw[1] > sw[0], hl = sw[3] > sw[2];
             boolean lh = sw[1] < sw[0], ll = sw[3] < sw[2];
             if (hh && hl) {
-                sum += 9;
+                sum += (9) * W[2];
                 r.up.add("Higher highs and higher lows");
             } else if (lh && ll) {
-                sum -= 9;
+                sum -= (9) * W[2];
                 r.down.add("Lower highs and lower lows");
             }
         }
@@ -409,23 +507,26 @@ final class Rating {
         }
         r.hi20 = Math.max(top20, s.hi[n - 1]);
         r.lo20 = Math.min(bot20, s.lo[n - 1]);
-        possible += 8;
+        possible += 8 * W[3];
         if (last > top20) {
-            sum += 8;
+            sum += (8) * W[3];
+            r.brokeUp = true;
             r.up.add("Breaking out above the last 20 bars' high");
         } else if (last < bot20) {
-            sum -= 8;
+            sum -= (8) * W[3];
+            r.brokeDown = true;
             r.down.add("Breaking down below the last 20 bars' low");
         }
 
         // ----- Momentum
         double rsi = rsi(c);
-        possible += 15;
+        r.rsi = rsi;
+        possible += 15 * W[4];
         if (!Double.isNaN(rsi)) {
             // Full credit by 70 (or 30); past that it is stretched, so the credit tapers.
             double lean = clamp((rsi - 50) / 20);
             double over = Math.max(0, Math.abs(rsi - 50) - 20) / 30;
-            sum += lean * (1 - 0.6 * over) * 15;
+            sum += (lean * (1 - 0.6 * over) * 15) * W[4];
             String v = String.format(Locale.US, "RSI %.0f", rsi);
             if (rsi >= 55) r.up.add(v + ": buyers have the momentum");
             else if (rsi <= 45) r.down.add(v + ": sellers have the momentum");
@@ -438,32 +539,33 @@ final class Rating {
         double[] signal = ema(macd, 9);
         double hist = macd[n - 1] - signal[n - 1];
         double histBefore = macd[n - 4] - signal[n - 4];
-        possible += 10;
+        r.macdRising = hist > histBefore;
+        possible += 10 * W[4];
         if (hist > 0) {
-            sum += 10;
+            sum += (10) * W[4];
             r.up.add("MACD is above its signal line");
         } else if (hist < 0) {
-            sum -= 10;
+            sum -= (10) * W[4];
             r.down.add("MACD is below its signal line");
         }
-        possible += 8;
+        possible += 8 * W[4];
         if (hist > histBefore) {
-            sum += 8;
+            sum += (8) * W[4];
             r.up.add(hist > 0 ? "Upward momentum is building" : "Downward momentum is fading");
         } else if (hist < histBefore) {
-            sum -= 8;
+            sum -= (8) * W[4];
             r.down.add(hist < 0 ? "Downward momentum is building" : "Upward momentum is fading");
         }
 
         // ----- VWAP (intraday only, and only when there is volume to weight by)
         double[] vwap = intraday ? FullChart.vwap(s) : null;
         if (vwap != null && !Double.isNaN(vwap[n - 1])) {
-            possible += 15;
+            possible += 15 * W[5];
             if (last > vwap[n - 1]) {
-                sum += 15;
+                sum += (15) * W[5];
                 r.up.add("Price is above VWAP: buyers have had the better of the session");
             } else if (last < vwap[n - 1]) {
-                sum -= 15;
+                sum -= (15) * W[5];
                 r.down.add("Price is below VWAP: sellers have had the better of the session");
             }
         }
@@ -475,16 +577,17 @@ final class Rating {
         recent /= 5;
         usual /= 20;
         if (usual > 0) {
-            possible += 12;
+            possible += 12 * W[6];
             double ratio = recent / usual;
+            r.relVol = ratio;
             double move = last - c[n - 6];
             if (ratio >= 1.3 && move != 0) {
                 String x = String.format(Locale.US, "Volume is %.1f× normal behind the move ", ratio);
                 if (move > 0) {
-                    sum += 12;
+                    sum += (12) * W[6];
                     r.up.add(x + "up");
                 } else {
-                    sum -= 12;
+                    sum -= (12) * W[6];
                     r.down.add(x + "down");
                 }
             } else if (ratio < 0.7) {
@@ -492,7 +595,52 @@ final class Rating {
             }
         }
 
-        r.score = (int) Math.round(100 * sum / possible);
+        // ----- Divergence: price makes a new swing but RSI doesn't follow
+        int[] si = swingIdx(s.hi, s.lo);
+        if (si != null) {
+            double[] rs = rsiSeries(c);
+            possible += 6 * W[4];
+            if (n - si[1] <= 25 && s.hi[si[1]] > s.hi[si[0]] && rs[si[1]] < rs[si[0]] - 3) {
+                sum -= 6 * W[4];
+                r.down.add("Bearish divergence: a higher high in price but a lower one in RSI");
+            } else if (n - si[3] <= 25 && s.lo[si[3]] < s.lo[si[2]]
+                    && rs[si[3]] > rs[si[2]] + 3) {
+                sum += 6 * W[4];
+                r.up.add("Bullish divergence: a lower low in price but a higher one in RSI");
+            }
+        }
+
+        // ----- Stretch: a long way from the 20 average tends to snap back
+        if (atr > 0) {
+            possible += 6 * W[7];
+            if (r.stretch > 2.5) {
+                sum -= 6 * clamp((r.stretch - 2.5) / 2) * W[7];
+                r.notes.add(String.format(Locale.US, "Stretched: %.1f bar-sizes above the 20 "
+                        + "average. Chasing here is risky", r.stretch));
+            } else if (r.stretch < -2.5) {
+                sum += 6 * clamp((-r.stretch - 2.5) / 2) * W[7];
+                r.notes.add(String.format(Locale.US, "Stretched: %.1f bar-sizes below the 20 "
+                        + "average. Snap-back bounces are common", -r.stretch));
+            }
+        }
+
+        // ----- Strength against the market over the last 20 bars
+        if (bench != null && bench.ok() && bench.values.length >= 21 && c[n - 21] > 0) {
+            double[] bc = bench.values;
+            double mine = (last / c[n - 21] - 1) * 100;
+            double mkt = (bc[bc.length - 1] / bc[bc.length - 21] - 1) * 100;
+            double scale = Math.max(0.5, 2 * atr / last * 100);
+            double lean = clamp((mine - mkt) / scale);
+            r.rs = mine - mkt;
+            possible += 8 * W[8];
+            sum += lean * 8 * W[8];
+            String x = String.format(Locale.US, " %s over the last 20 bars (%+.1f%% against "
+                    + "%+.1f%%)", benchName, mine, mkt);
+            if (lean >= 0.5) r.up.add("Stronger than" + x);
+            else if (lean <= -0.5) r.down.add("Weaker than" + x);
+        }
+
+        r.score = possible <= 0 ? 0 : (int) Math.round(100 * sum / possible);
         r.ok = true;
         return r;
     }
@@ -587,5 +735,354 @@ final class Rating {
     private static int firstOk(Result[] all) {
         for (int i = 0; i < all.length; i++) if (all[i] != null && all[i].ok) return i;
         return 0;
+    }
+
+    // ------------------------------------------------------------------ the setup's name
+
+    /** What a trader would call this chart in a few words. */
+    static String setup(Result r) {
+        if (r == null || !r.ok) return "";
+        boolean vol = !Double.isNaN(r.relVol) && r.relVol >= 1.3;
+        double toM20 = r.atr > 0 ? Math.abs(r.last - r.m20) / r.atr : 9;
+        boolean chop = !Double.isNaN(r.adx) && r.adx < 18;
+        if (r.brokeUp) return vol ? "Breakout on strong volume" : "Breakout over the 20-bar high";
+        if (r.brokeDown) return vol ? "Breakdown on strong volume" : "Breakdown under the 20-bar low";
+        if (r.stretch >= 3) {
+            return r.trend < 0 ? "Sharp bounce inside a downtrend"
+                    : "Extended: far above the 20 average";
+        }
+        if (r.stretch <= -3) {
+            return r.trend > 0 ? "Sharp drop inside an uptrend"
+                    : "Washed out: far below the 20 average";
+        }
+        if (r.trend > 0) {
+            if (toM20 <= 0.7) return "Pullback to the 20 in an uptrend";
+            if (r.last < r.m20) return "Deeper pullback toward the 50 in an uptrend";
+            return "Uptrend, riding above the 20";
+        }
+        if (r.trend < 0) {
+            if (toM20 <= 0.7) return "Bounce into the 20 in a downtrend";
+            if (r.last > r.m20) return "Trying to turn up out of a downtrend";
+            return "Downtrend, under the 20";
+        }
+        if (chop && Math.abs(r.score) < 25) return "Chop: no trend";
+        if (r.last > r.m20 && r.last > r.m50) return "Trying to turn up";
+        if (r.last < r.m20 && r.last < r.m50) return "Rolling over";
+        return "Mixed: between the averages";
+    }
+
+    /** A warning when the stock and the market disagree, or "" when they don't. */
+    static String marketWarning(Result stock, Result market, String name) {
+        if (stock == null || market == null || !stock.ok || !market.ok) return "";
+        if (stock.score >= 25 && market.score <= -25) {
+            return "Careful: " + name + " is rated bearish here (" + signed(market.score)
+                    + "). Longs are swimming against the market.";
+        }
+        if (stock.score <= -25 && market.score >= 25) {
+            return "Careful: " + name + " is rated bullish here (" + signed(market.score)
+                    + "). Shorts are swimming against the market.";
+        }
+        return "";
+    }
+
+    /**
+     * A suggested stop and target for a trade taken at px: the stop just past the last swing
+     * when that's a sensible distance away (half to four bar-sizes), otherwise one and a half
+     * bar-sizes; the target twice as far the other way. {stop, target}, or null.
+     */
+    static double[] plan(Result r, double px, boolean lng) {
+        if (r == null || !r.ok || r.atr <= 0 || Double.isNaN(px) || px <= 0) return null;
+        double swing = lng ? r.swingLo : r.swingHi;
+        double dist = Double.isNaN(swing) ? Double.NaN : (lng ? px - swing : swing - px);
+        if (Double.isNaN(dist) || dist < 0.5 * r.atr || dist > 4 * r.atr) dist = 1.5 * r.atr;
+        double stop = lng ? px - dist : px + dist;
+        double target = lng ? px + 2 * dist : px - 2 * dist;
+        if (stop <= 0 || target <= 0) return null;
+        return new double[]{stop, target};
+    }
+
+    // ------------------------------------------------------------------ history and proof
+
+    /** Bars from..to (to not included) as a series of their own. */
+    static MarketData.Series window(MarketData.Series a, int from, int to) {
+        MarketData.Series s = new MarketData.Series();
+        s.values = java.util.Arrays.copyOfRange(a.values, from, to);
+        s.open = java.util.Arrays.copyOfRange(a.open, from, to);
+        s.hi = java.util.Arrays.copyOfRange(a.hi, from, to);
+        s.lo = java.util.Arrays.copyOfRange(a.lo, from, to);
+        s.volume = java.util.Arrays.copyOfRange(a.volume, from, to);
+        s.times = java.util.Arrays.copyOfRange(a.times, from, to);
+        s.last = s.values[s.values.length - 1];
+        s.prev = a.prev;
+        s.live = a.live;
+        s.gmtOffset = a.gmtOffset;
+        s.sesStart = a.sesStart;
+        s.sesEnd = a.sesEnd;
+        return s;
+    }
+
+    static final int NONE = Integer.MIN_VALUE;
+    /** How many bars back each past rating looks: enough for the 200 average. */
+    private static final int LOOK = 260;
+
+    /** The rating as it stood at bar i, using only bars up to i. NONE if it can't be rated. */
+    static int scoreAt(MarketData.Series s, boolean intraday, int i) {
+        if (i < 59) return NONE;
+        Result r = rate(window(s, Math.max(0, i + 1 - LOOK), i + 1), intraday);
+        return r.ok ? r.score : NONE;
+    }
+
+    /** The rating at each of the last count bars (NONE where there isn't one), one per bar. */
+    static int[] history(MarketData.Series s, boolean intraday, int count) {
+        if (s == null || !s.ok() || s.hi.length != s.values.length) return new int[0];
+        int n = s.values.length;
+        int[] out = new int[n];
+        java.util.Arrays.fill(out, NONE);
+        for (int i = Math.max(59, n - count); i < n; i++) out[i] = scoreAt(s, intraday, i);
+        return out;
+    }
+
+    /**
+     * history() for a chart that also shows pre-market and after-hours bars: rated on regular
+     * hours only, then lined back up with every bar (an extended-hours bar shows the rating
+     * of the regular bar before it).
+     */
+    static int[] historyOn(MarketData.Series full, boolean intraday, int count) {
+        MarketData.Series reg = regularOnly(full);
+        if (reg == full || reg == null) return history(full, intraday, count);
+        int[] h = history(reg, intraday, count);
+        int[] out = new int[full.values.length];
+        int k = 0, cur = NONE;
+        for (int i = 0; i < out.length; i++) {
+            while (k < h.length && reg.times[k] <= full.times[i]) cur = h[k++];
+            out[i] = cur;
+        }
+        return out;
+    }
+
+    /** What price did after the rating stood in one band. */
+    static final class Track {
+        String name = "";
+        int count, up;
+        double avg;
+
+        double upRate() {
+            return count == 0 ? 0 : 100.0 * up / count;
+        }
+    }
+
+    static final String[] BANDS = {"Strong bullish (+60 or more)", "Bullish (+25 to +59)",
+            "Neutral (-24 to +24)", "Bearish (-25 to -59)", "Strong bearish (-60 or less)"};
+
+    static int band(int score) {
+        return score >= 60 ? 0 : score >= 25 ? 1 : score > -25 ? 2 : score > -60 ? 3 : 4;
+    }
+
+    /**
+     * Walks back through the chart: at each past bar, what was the rating (from the bars up to
+     * then only), and where was price ahead bars later? One Track per band, plus a sixth for
+     * every bar as the baseline. At most the last 500 bars are checked.
+     */
+    static Track[] backtest(MarketData.Series s, boolean intraday, int ahead) {
+        Track[] t = new Track[BANDS.length + 1];
+        for (int i = 0; i < t.length; i++) {
+            t[i] = new Track();
+            t[i].name = i < BANDS.length ? BANDS[i] : "Any bar (baseline)";
+        }
+        if (s == null || !s.ok() || s.hi.length != s.values.length) return t;
+        int n = s.values.length;
+        double[] sum = new double[t.length];
+        for (int i = Math.max(59, n - ahead - 500); i < n - ahead; i++) {
+            int sc = scoreAt(s, intraday, i);
+            if (sc == NONE || s.values[i] <= 0) continue;
+            double move = (s.values[i + ahead] / s.values[i] - 1) * 100;
+            for (int b : new int[]{band(sc), BANDS.length}) {
+                t[b].count++;
+                if (move > 0) t[b].up++;
+                sum[b] += move;
+            }
+        }
+        for (int i = 0; i < t.length; i++) t[i].avg = t[i].count == 0 ? 0 : sum[i] / t[i].count;
+        return t;
+    }
+
+    /** The track record as text, with a plain verdict on whether the rating has helped here. */
+    static String trackText(Track[] t, int ahead) {
+        Track base = t[t.length - 1];
+        if (base.count < 30) return "Not enough history on this chart to check the rating.";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < t.length; i++) {
+            sb.append(t[i].name).append('\n');
+            if (t[i].count == 0) {
+                sb.append("   never happened\n");
+            } else {
+                sb.append(String.format(Locale.US, "   %d times  \u00b7  up %d bars later "
+                                + "%.0f%% of the time  \u00b7  average move %+.2f%%\n",
+                        t[i].count, ahead, t[i].upRate(), t[i].avg));
+            }
+        }
+        int bullN = t[0].count + t[1].count, bearN = t[3].count + t[4].count;
+        sb.append('\n');
+        if (bullN < 15 && bearN < 15) {
+            sb.append("Verdict: too few strong readings to judge.");
+        } else {
+            double bull = bullN == 0 ? base.avg
+                    : (t[0].avg * t[0].count + t[1].avg * t[1].count) / bullN;
+            double bear = bearN == 0 ? base.avg
+                    : (t[3].avg * t[3].count + t[4].avg * t[4].count) / bearN;
+            if (bull > base.avg && bear < base.avg) {
+                sb.append("Verdict: it has helped here. Bullish readings beat the average "
+                        + "bar and bearish ones did worse.");
+            } else if (bull < base.avg && bear > base.avg) {
+                sb.append("Verdict: it has been backwards here. Price tended to fade the "
+                        + "rating, so this chart has been mean-reverting: dips got bought "
+                        + "and strength got sold.");
+            } else {
+                sb.append("Verdict: mixed. The rating hasn't separated good spots from bad "
+                        + "on this chart, so lean on it less here.");
+            }
+        }
+        return sb.toString();
+    }
+
+    // ------------------------------------------------------------------ long-term dip
+
+    /** How good a long-term buying spot the daily chart looks, from price alone. */
+    static final class Dip {
+        boolean ok;
+        String why = "";
+        /** 0 (no deal) to 100 (a healthy long-term uptrend on a deep, washed-out sale). */
+        int score;
+        String label = "";
+        double high52 = Double.NaN, low52 = Double.NaN, ma200 = Double.NaN, off;
+        final List<String> good = new ArrayList<>();
+        final List<String> bad = new ArrayList<>();
+    }
+
+    /**
+     * Scores a dip for a long-term buyer from daily bars (about a year or more of them).
+     * Quality first: is the long trend up (200-day average rising, up over the year, 50 over
+     * 200)? Then the discount: how far off the 52-week high. Then timing: washed-out RSI,
+     * sitting near the 200-day, and a first sign of turning. A broken long trend caps the
+     * score: cheap can get cheaper.
+     */
+    static Dip dip(MarketData.Series d) {
+        Dip r = new Dip();
+        if (d == null || !d.ok() || d.hi.length != d.values.length) {
+            r.why = "No data";
+            return r;
+        }
+        double[] c = d.values;
+        int n = c.length;
+        if (n < 220) {
+            r.why = "Needs about a year of daily prices";
+            return r;
+        }
+        double last = c[n - 1];
+        int yr = Math.min(n, 252);
+        double hi = -Double.MAX_VALUE, lo = Double.MAX_VALUE;
+        for (int i = n - yr; i < n; i++) {
+            hi = Math.max(hi, d.hi[i]);
+            lo = Math.min(lo, d.lo[i]);
+        }
+        double[] ma200 = FullChart.sma(c, 200);
+        double m200 = ma200[n - 1], m200Before = ma200[Math.max(199, n - 41)];
+        double m50 = FullChart.sma(c, 50)[n - 1];
+        r.high52 = hi;
+        r.low52 = lo;
+        r.ma200 = m200;
+        r.off = (hi - last) / hi * 100;
+        double yearChange = (last / c[n - yr] - 1) * 100;
+        double rsi = rsi(c);
+
+        double quality = 0;
+        if (m200 > m200Before) {
+            quality += 20;
+            r.good.add("The 200-day average is rising: the long trend is up");
+        } else {
+            r.bad.add("The 200-day average is falling: the long trend is down");
+        }
+        if (yearChange > 0) {
+            quality += 10;
+            r.good.add(String.format(Locale.US, "Up %.0f%% over the past year", yearChange));
+        } else {
+            r.bad.add(String.format(Locale.US, "Down %.0f%% over the past year", -yearChange));
+        }
+        if (m50 > m200) {
+            quality += 10;
+        } else {
+            r.bad.add("The 50-day average is under the 200-day");
+        }
+
+        double discount = 35 * clamp(r.off / 25);
+        String offText = String.format(Locale.US, "%.0f%% off its 52-week high of %s", r.off,
+                FullChart.price(hi));
+        if (r.off >= 8) r.good.add("On sale: " + offText);
+        else r.bad.add("Only " + offText + ": not much of a dip");
+
+        double timing = 0;
+        if (!Double.isNaN(rsi)) {
+            if (rsi <= 30) {
+                timing += 12;
+                r.good.add(String.format(Locale.US, "Daily RSI %.0f: washed out", rsi));
+            } else if (rsi <= 40) {
+                timing += 8;
+                r.good.add(String.format(Locale.US, "Daily RSI %.0f: sold down", rsi));
+            } else if (rsi >= 70) {
+                r.bad.add(String.format(Locale.US, "Daily RSI %.0f: running hot, not a dip",
+                        rsi));
+            }
+        }
+        double to200 = (last - m200) / m200 * 100;
+        if (Math.abs(to200) <= 4) {
+            timing += 6;
+            r.good.add(String.format(Locale.US, "Sitting %.0f%% %s its 200-day average (%s), "
+                            + "where long-term buyers often step in", Math.abs(to200),
+                    to200 >= 0 ? "above" : "below", FullChart.price(m200)));
+        } else if (to200 < -4) {
+            r.bad.add(String.format(Locale.US, "%.0f%% below its 200-day average (%s)", -to200,
+                    FullChart.price(m200)));
+        }
+        if (last > c[n - 6] && last > FullChart.sma(c, 9)[n - 1]) {
+            timing += 7;
+            if (r.off >= 8) r.good.add("Starting to turn up over the last week");
+        } else if (r.off >= 8) {
+            r.bad.add("Still falling: no sign of a turn yet");
+        }
+
+        double total = quality + discount + timing;
+        boolean broken = quality < 15;
+        if (broken) total = Math.min(total, 35);
+        if (r.off < 5) total = Math.min(total, 30);
+        r.score = (int) Math.round(Math.max(0, Math.min(100, total)));
+        if (r.off < 5) r.label = "Near its highs: no dip to buy";
+        else if (broken) r.label = "Falling knife: the long trend is down";
+        else if (r.score >= 70) r.label = "Strong long-term dip";
+        else if (r.score >= 50) r.label = "Decent long-term dip";
+        else r.label = "Small dip: could get better";
+        r.ok = true;
+        return r;
+    }
+
+    static String dipText(Dip d) {
+        if (d == null || !d.ok) return d == null ? "" : d.why + ".";
+        StringBuilder sb = new StringBuilder();
+        sb.append(d.label).append("  (").append(d.score).append(" out of 100)\n");
+        sb.append("52-week high ").append(FullChart.price(d.high52)).append("  \u00b7  low ")
+                .append(FullChart.price(d.low52)).append("  \u00b7  200-day ")
+                .append(FullChart.price(d.ma200)).append("\n\n");
+        if (!d.good.isEmpty()) {
+            sb.append("For buying here:\n");
+            for (String x : d.good) sb.append("  + ").append(x).append('\n');
+        }
+        if (!d.bad.isEmpty()) {
+            sb.append("Against:\n");
+            for (String x : d.bad) sb.append("  \u2212 ").append(x).append('\n');
+        }
+        sb.append("\nThis is for investing over months or years, so it reads the opposite way "
+                + "to the setup rating: weakness inside a healthy long trend is the deal. It "
+                + "looks at price only, not earnings or what the company is worth, and it is "
+                + "not advice.");
+        return sb.toString();
     }
 }

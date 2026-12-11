@@ -161,6 +161,21 @@ public class MarketActivity extends Activity {
         body.addView(Ui.heading(this, "Tools"), Ui.full(this, 18));
         body.addView(tool("My portfolio", "m_portfolio"), Ui.full(this, 10));
         body.addView(tool("Paper trading", "m_paper"), Ui.full(this, 10));
+        final boolean rated = Tree.owned(this, "m_rating");
+        Ui.Row scan = Ui.row(this, "Setup scanner", rated ? "Open" : "Locked");
+        scan.view.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (Tree.owned(MarketActivity.this, "m_rating")) {
+                    startActivity(new android.content.Intent(MarketActivity.this,
+                            ScanActivity.class));
+                } else {
+                    Toast.makeText(MarketActivity.this, "Unlock Setup rating on the Market "
+                            + "branch of the skill tree.", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        body.addView(scan.view, Ui.full(this, 10));
         Ui.Row trainer = Ui.row(this, "Replay trainer review", "Open");
         trainer.view.setOnClickListener(new View.OnClickListener() {
             @Override

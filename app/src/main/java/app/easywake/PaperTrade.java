@@ -117,8 +117,13 @@ final class PaperTrade {
     }
 
     /** The ticket. done runs after anything changed (a buy, a sell, or new stop / target). */
+    static void ticket(Activity a, String sym, double px, Runnable done) {
+        ticket(a, sym, px, null, done);
+    }
+
+    /** plan is a suggested {stop, target} from the setup rating (or null): one tap fills it in. */
     static void ticket(final Activity a, final String sym, final double px,
-                       final Runnable done) {
+                       final double[] plan, final Runnable done) {
         if (Double.isNaN(px) || px <= 0) {
             say(a, "No price for " + sym + " yet. Try again in a moment.");
             return;
@@ -149,6 +154,19 @@ final class PaperTrade {
         wrap.addView(dollars);
         wrap.addView(stop);
         wrap.addView(target);
+        if (plan != null && Guards.problem(plan[0], plan[1], px) == null) {
+            android.widget.Button use = Ui.button(a, "Use suggested: stop "
+                    + MarketData.fmt(plan[0]) + ", target " + MarketData.fmt(plan[1]), false);
+            use.setTextSize(13);
+            use.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    stop.setText(MarketData.fmt(plan[0]).replace(",", ""));
+                    target.setText(MarketData.fmt(plan[1]).replace(",", ""));
+                }
+            });
+            wrap.addView(use);
+        }
         ScrollView sv = new ScrollView(a);
         sv.addView(wrap);
 

@@ -64,6 +64,9 @@ final class FullChart {
         float topPad;
         /** The setup rating strip under the legend: one result per Rating.TF once loaded. */
         boolean showRate;
+        /** The rating-history panel: on or off, and the rating at each bar (or null). */
+        boolean showRateLine;
+        int[] rateHist;
         Rating.Result[] rates;
         /** The timeframe the rating scales down to (an index into Rating.TF). */
         int rateSel = Rating.DEFAULT_TF;
@@ -202,6 +205,44 @@ final class FullChart {
         return st.topPad + (st.showRate ? 58 : 40) * d;
     }
 
+    /** Height of the rating-history panel under the chart (0 when it's off). */
+    static float ratePaneH(State st, float h, float d) {
+        if (!st.showRateLine) return 0;
+        return Math.max(56 * d, (h - priceTop(st, d) - 20 * d) * 0.2f);
+    }
+
+    /** The rating at each bar as bars up (green) or down (red) from a zero line. */
+    private static void drawRatePane(Pen p, State st, float top, float bot, float xr,
+                                     float rightPad, float sp, int i0, int i1, float d) {
+        float mid = (top + bot) / 2, half = (bot - top) / 2 - 2 * d;
+        p.line(0, top, xr, top, 1, GRID);
+        p.line(0, mid, xr, mid, 1, 0xFF3A4350);
+        for (int lv : new int[]{25, -25}) {
+            float y = mid - half * lv / 100f;
+            p.line(0, y, xr, y, 1, GRID);
+        }
+        int[] r = st.rateHist;
+        String tag = "Setup rating";
+        if (r == null) {
+            tag += ": working it out...";
+        } else {
+            float bw = Math.max(1, sp * 0.6f);
+            for (int i = i0; i <= i1; i++) {
+                if (i >= r.length || r[i] == Rating.NONE) continue;
+                float x = bx(st, i, xr, rightPad, sp);
+                float y = mid - half * Math.max(-100, Math.min(100, r[i])) / 100f;
+                int col = r[i] >= 25 ? UP : r[i] <= -25 ? DOWN : 0xFF8B949E;
+                p.rect(x - bw / 2, Math.min(mid, y), x + bw / 2, Math.max(mid, y) + 1,
+                        (col & 0x00FFFFFF) | 0xB0000000);
+            }
+            int at = st.cross >= 0 && st.cross < r.length ? st.cross : r.length - 1;
+            if (r[at] != Rating.NONE) tag += "  " + Rating.signed(r[at]);
+        }
+        p.text(tag, 6 * d, top + 12 * d, 10 * d, AXIS_TEXT, 0, false);
+        p.text("+100", xr + 56 * d, top + 10 * d, 9 * d, AXIS_TEXT, 2, false);
+        p.text("\u2212100", xr + 56 * d, bot - 2 * d, 9 * d, AXIS_TEXT, 2, false);
+    }
+
     /** Draws the whole chart into w x h pixels; d is pixels per dp. */
     static void draw(Pen p, State st, float w, float h, float d) {
         p.rect(0, 0, w, h, BG);
@@ -212,9 +253,11 @@ final class FullChart {
         float axisW = 62 * d, timeH = 20 * d, rightPad = 4 * d;
         float xr = w - axisW;
         float pTop = priceTop(st, d);
-        float volH = showVol ? (h - pTop - timeH) * 0.18f : 0;
-        float pBot = h - timeH - volH - (showVol ? 6 * d : 4 * d);
-        float vTop = pBot + 6 * d, vBot = h - timeH;
+        float rateH = ratePaneH(st, h, d);
+        float base = h - timeH - rateH;
+        float volH = showVol ? (base - pTop) * 0.18f : 0;
+        float pBot = base - volH - (showVol ? 6 * d : 4 * d);
+        float vTop = pBot + 6 * d, vBot = base;
         float sp = (xr - rightPad) / st.count;
         int i0 = Math.max(0, (int) Math.floor(st.end - st.count));
         int i1 = Math.min(n - 1, (int) Math.ceil(st.end));
@@ -341,6 +384,9 @@ final class FullChart {
                 p.area(xs, ys, k, pBot, (col & 0x00FFFFFF) | 0x66000000, col & 0x00FFFFFF);
             }
             p.poly(xs, ys, k, 2 * d, col);
+        }
+        if (rateH > 0) {
+            drawRatePane(p, st, base + 4 * d, h - timeH, xr, rightPad, sp, i0, i1, d);
         }
 
         // Overlays.

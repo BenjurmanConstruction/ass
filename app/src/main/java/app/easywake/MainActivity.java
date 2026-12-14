@@ -37,6 +37,8 @@ public class MainActivity extends Activity {
     private TextView subtitle;
     private TextView joke;
     private LinearLayout strip;
+    private LinearLayout theory;
+    private int theoryGen;
     private TextView weather;
     private int builtTheme;
     private int stripGen;
@@ -108,6 +110,20 @@ public class MainActivity extends Activity {
         });
         root.addView(strip, Ui.full(this, 10));
 
+        // Market Theory at a glance: the score, the kind of market and day. Tap for all of it.
+        theory = new LinearLayout(this);
+        theory.setOrientation(LinearLayout.VERTICAL);
+        theory.setBackground(Ui.ripple(this, Ui.card(this, 18), 18));
+        theory.setPadding(Ui.dp(this, 16), Ui.dp(this, 11), Ui.dp(this, 16), Ui.dp(this, 12));
+        theory.setVisibility(View.GONE);
+        theory.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, TheoryActivity.class));
+            }
+        });
+        root.addView(theory, Ui.full(this, 10));
+
         // Dad joke of the moment. Tap it for another.
         LinearLayout jokeCard = new LinearLayout(this);
         jokeCard.setOrientation(LinearLayout.VERTICAL);
@@ -174,6 +190,76 @@ public class MainActivity extends Activity {
         refresh();
         loadStrip();
         loadWeather();
+        loadTheory();
+    }
+
+    /** Shows the saved Market Theory reading at once, then refreshes it if it's getting old. */
+    private void loadTheory() {
+        if (!Tree.owned(this, "m_rating") || Prefs.getInt(this, "marketHome", 1) != 1) {
+            theory.setVisibility(View.GONE);
+            return;
+        }
+        paintTheory();
+        String[] saved = TheoryData.saved(this);
+        long at = 0;
+        try {
+            if (saved != null) at = Long.parseLong(saved[0]);
+        } catch (Exception e) {
+            at = 0;
+        }
+        if (MarketData.netOff || System.currentTimeMillis() - at < 10 * 60000L) return;
+        final int gen = ++theoryGen;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                TheoryData.get(MainActivity.this, 10 * 60000L);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (gen == theoryGen && !isFinishing()) paintTheory();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void paintTheory() {
+        String[] f = TheoryData.saved(this);
+        theory.removeAllViews();
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.addView(Ui.text(this, "Market Theory", 11, Ui.SUB),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        theory.addView(head);
+        theory.setVisibility(View.VISIBLE);
+        if (f == null) {
+            theory.addView(Ui.text(this, MarketData.netOff ? "Tap to open" : "Reading the "
+                    + "market...", 14, Ui.SUB));
+            return;
+        }
+        int score = 0;
+        long at = 0;
+        try {
+            score = Integer.parseInt(f[1]);
+            at = Long.parseLong(f[0]);
+        } catch (Exception e) {
+            score = 0;
+        }
+        int col = score >= 25 ? MarketData.UP : score <= -25 ? MarketData.DOWN : Ui.TEXT;
+        head.addView(Ui.text(this, android.text.format.DateFormat.getTimeFormat(this).format(
+                new java.util.Date(at)) + (System.currentTimeMillis() - at > 20 * 3600000L
+                ? ", " + new java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(
+                new java.util.Date(at)) : ""), 11, Ui.SUB));
+        TextView line = Ui.text(this, Rating.label(score) + " " + Rating.signed(score)
+                + "   \u2022   " + f[2], 16, col);
+        theory.addView(line, Ui.full(this, 2));
+        theory.addView(Ui.text(this, f[3], 13, Ui.TEXT), Ui.full(this, 2));
+        if (!f[4].isEmpty()) {
+            TextView play = Ui.text(this, f[4], 12, Ui.SUB);
+            play.setMaxLines(3);
+            play.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            theory.addView(play, Ui.full(this, 4));
+        }
     }
 
     private void loadWeather() {

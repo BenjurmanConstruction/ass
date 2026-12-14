@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v63**.
+- Latest release: **v64**.
 
 ## Standing rules
 
@@ -637,6 +637,31 @@ All rating maths stays in `Rating.java` (pure Java); `RateTools.java` holds the 
   job as price alerts. Set from the rating menu or the Alerts screen.
 - Tests: `tools/rating-check/TRating2.java` (37 checks); preview `tools/chart-preview/PrevHist.java`.
 - Not checkable off the phone: live downloads in the scanner, the dialogs, alert timing.
+
+## v64: Market Theory
+
+One score for the whole market (-100 bearish to +100 bullish), a name for the kind of market
+and the kind of day, and how that kind of day is usually traded.
+- `Theory.java` (pure Java, tests in `tools/theory-check/TTheory.java`, 33 checks). Parts and
+  weights: trend of the four indexes 30 (daily setup rating blended with 50/200-day position),
+  breadth 20 (11 sector funds over their 50/200-day, RSP against SPY, the seven biggest
+  stocks), the VIX 20 (level, against its 20-day, against VIX3M), risk appetite 15 (HYG vs
+  LQD, XLY vs XLP, Russell vs S&P), rates and dollar 5, today's SPY tape 10 (6 when shut),
+  reaction to recent reports 5.
+- Regimes (`R_*`): calm uptrend, uptrend with nerves, pullback, correction, downtrend, rally
+  inside a downtrend, recovery attempt, panic, sideways range. Day types from SPY 5-minute
+  bars (`Theory.tape`): trend day up/down, range day, gap being sold/bought, opening half
+  hour, pre-market gap.
+- **Economic reports**: `Econ` only has dates, no numbers. Theory lists what's coming and, for
+  reports already out, how the S&P closed that day. Getting real actual-vs-forecast numbers
+  needs a data source the app doesn't have.
+- `TheoryData`: about 30 downloads, six at a time, kept 4 minutes in memory; one score a day
+  logged in pref `theoryHist`; last summary in `theoryLast` for the front page.
+- `TheoryActivity` (button at the top of Market; needs `m_rating`). "Has this score worked?"
+  rebuilds the score for each of the last 200 days from only that day's data
+  (`Theory.asOf`) and compares it with the S&P's next 1 and 5 days.
+- Front page: a Market Theory card under the weather and index strip (same `marketHome`
+  switch). Shows the saved reading at once, refreshes if older than 10 minutes.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

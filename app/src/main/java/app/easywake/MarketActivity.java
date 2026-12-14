@@ -191,6 +191,21 @@ public class MarketActivity extends Activity {
         body.addView(tool("Chart school", "m_school"), Ui.full(this, 10));
 
         body.addView(Ui.heading(this, "Indexes"), Ui.full(this, 24));
+        Button theory = Ui.button(this, Tree.owned(this, "m_rating") ? "Market Theory: today's "
+                + "read on the market" : "Market Theory (unlock Setup rating first)", true);
+        theory.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (Tree.owned(MarketActivity.this, "m_rating")) {
+                    startActivity(new android.content.Intent(MarketActivity.this,
+                            TheoryActivity.class));
+                } else {
+                    Toast.makeText(MarketActivity.this, "Unlock Setup rating on the Market "
+                            + "branch of the skill tree.", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        body.addView(theory, Ui.full(this, 10));
         for (MarketData.Sym s : MarketData.INDEXES) addCard(s, true, false);
 
         body.addView(Ui.heading(this, "More markets"), Ui.full(this, 24));

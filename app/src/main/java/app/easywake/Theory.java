@@ -1,0 +1,868 @@
+package app.easywake;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+
+/**
+ * Market Theory: reads the big indexes, volatility, breadth, risk appetite, rates and the
+ * dollar, today's tape and the economic calendar, and boils them down to one score
+ * (-100 bearish to +100 bullish), a name for the kind of market and the kind of day, and how
+ * that kind of day is usually traded. Pure Java so it can be checked off the phone
+ * (tools/theory-check). Everything here is a rule of thumb, not advice.
+ */
+final class Theory {
+    static final String[] INDEX = {"^GSPC", "^IXIC", "^DJI", "^RUT"};
+    static final String[] INDEX_NAME = {"S&P 500", "Nasdaq", "Dow", "Russell 2000"};
+    static final String[] SECTOR = {"XLK", "XLC", "XLY", "XLF", "XLI", "XLB", "XLE", "XLV",
+            "XLP", "XLU", "XLRE"};
+    static final String[] SECTOR_NAME = {"Tech", "Communications", "Consumer spending",
+            "Banks and finance", "Industrials", "Materials", "Energy", "Health care",
+            "Staples", "Utilities", "Real estate"};
+    static final String[] MEGA = {"NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA"};
+
+    /** Everything the theory reads. Any series may be null or empty: its part is skipped. */
+    static final class In {
+        /** Daily bars, about a year or more. */
+        MarketData.Series[] index = new MarketData.Series[INDEX.length];
+        MarketData.Series[] sector = new MarketData.Series[SECTOR.length];
+        MarketData.Series[] mega = new MarketData.Series[MEGA.length];
+        MarketData.Series vix, vix3m, spy, rsp, hyg, lqd, tnx, dxy;
+        /** SPY 5-minute bars over the last few days, pre-market and after-hours included. */
+        MarketData.Series tape;
+        long now;
+        /** False when replaying the past: the calendar and today's tape are left out. */
+        boolean live = true;
+    }
+
+    static final class Part {
+        String name = "";
+        int score;
+        double weight;
+        final List<String> lines = new ArrayList<>();
+    }
+
+    static final class Out {
+        boolean ok;
+        String why = "";
+        int score;
+        String label = "", regime = "", regimeWhy = "", day = "", dayWhy = "", headline = "";
+        /** The S&P's usual daily swing implied by the VIX, in percent (NaN if no VIX). */
+        double swing = Double.NaN;
+        final List<Part> parts = new ArrayList<>();
+        final List<String> indexNotes = new ArrayList<>();
+        final List<String> play = new ArrayList<>();
+        final List<String> careful = new ArrayList<>();
+        final List<String> levels = new ArrayList<>();
+        final List<String> news = new ArrayList<>();
+        String leaders = "", laggards = "";
+    }
+
+    private Theory() {
+    }
+
+    // ------------------------------------------------------------------ small sums
+
+    private static boolean has(MarketData.Series s, int bars) {
+        return s != null && s.ok() && s.values.length >= bars;
+    }
+
+    private static double clamp(double v) {
+        return v < -1 ? -1 : v > 1 ? 1 : v;
+    }
+
+    /** Percent change over the last n bars. */
+    static double pct(MarketData.Series s, int n) {
+        double[] c = s.values;
+        return (c[c.length - 1] / c[c.length - 1 - n] - 1) * 100;
+    }
+
+    private static double last(MarketData.Series s) {
+        return s.values[s.values.length - 1];
+    }
+
+    private static double sma(MarketData.Series s, int n) {
+        return FullChart.sma(s.values, n)[s.values.length - 1];
+    }
+
+    /** y at x on straight lines through the points (x0,y0, x1,y1, ...), flat past the ends. */
+    static double lerp(double x, double... pts) {
+        if (x <= pts[0]) return pts[1];
+        for (int i = 2; i < pts.length; i += 2) {
+            if (x <= pts[i]) {
+                double f = (x - pts[i - 2]) / (pts[i] - pts[i - 2]);
+                return pts[i - 1] + f * (pts[i + 1] - pts[i - 1]);
+            }
+        }
+        return pts[pts.length - 1];
+    }
+
+    private static Calendar ny(long t) {
+        Calendar c = Calendar.getInstance(TimeZone.getTimeZone("America/New_York"));
+        c.setTimeInMillis(t);
+        return c;
+    }
+
+    static int ymd(long t) {
+        return Econ.ymd(ny(t));
+    }
+
+    private static int minute(long t) {
+        Calendar c = ny(t);
+        return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
+    }
+
+    private static String px(double v) {
+        return FullChart.price(v);
+    }
+
+    private static String f(String fmt, Object... a) {
+        return String.format(Locale.US, fmt, a);
+    }
+
+    // ------------------------------------------------------------------ the parts
+
+    /** Where the four indexes sit on their daily charts. */
+    private static Part trend(In in, Out out) {
+        Part p = new Part();
+        p.name = "Trend of the indexes";
+        p.weight = 30;
+        double sum = 0;
+        int n = 0, bull = 0, bear = 0;
+        for (int i = 0; i < INDEX.length; i++) {
+            MarketData.Series s = in.index[i];
+            if (!has(s, 210)) continue;
+            Rating.Result r = Rating.rate(s, false);
+            if (!r.ok) continue;
+            double px = last(s), m50 = sma(s, 50), m200 = sma(s, 200);
+            double lt = (px > m200 ? 50 : -50) + (m50 > m200 ? 50 : -50);
+            double sc = 0.6 * r.score + 0.4 * lt;
+            sum += sc * (i == 0 ? 1.5 : 1);
+            n++;
+            if (sc >= 25) bull++;
+            else if (sc <= -25) bear++;
+            double hi = 0;
+            for (int k = Math.max(0, s.hi.length - 252); k < s.hi.length; k++) {
+                hi = Math.max(hi, s.hi[k]);
+            }
+            out.indexNotes.add(f("%s  %s\n%s %s  ·  %s\n%.1f%% off its 52-week high, %s "
+                            + "its 50-day (%s) and %s its 200-day (%s)", INDEX_NAME[i], px(px),
+                    Rating.label(r.score), Rating.signed(r.score), Rating.setup(r),
+                    (hi - px) / hi * 100, px > m50 ? "above" : "below", px(m50),
+                    px > m200 ? "above" : "below", px(m200)));
+        }
+        if (n == 0) return null;
+        p.score = (int) Math.round(sum / (n + (has(in.index[0], 210) ? 0.5 : 0)));
+        p.lines.add(bull + " of " + n + " indexes lean bullish, " + bear + " bearish");
+        if (bull > 0 && bear > 0) {
+            p.lines.add("The indexes disagree with each other, which usually means a "
+                    + "pickier, choppier market");
+        }
+        return p;
+    }
+
+    /** How many parts of the market are joining in. */
+    private static Part breadth(In in, Out out) {
+        Part p = new Part();
+        p.name = "Breadth (how much of the market is joining in)";
+        p.weight = 20;
+        double sum = 0, w = 0;
+        int n = 0, over50 = 0, over200 = 0;
+        double[] perf = new double[SECTOR.length];
+        boolean[] got = new boolean[SECTOR.length];
+        for (int i = 0; i < SECTOR.length; i++) {
+            MarketData.Series s = in.sector[i];
+            if (!has(s, 210)) continue;
+            n++;
+            got[i] = true;
+            perf[i] = pct(s, 20);
+            if (last(s) > sma(s, 50)) over50++;
+            if (last(s) > sma(s, 200)) over200++;
+        }
+        if (n >= 6) {
+            sum += (2.0 * over50 / n - 1) * 100 * 0.45 + (2.0 * over200 / n - 1) * 100 * 0.2;
+            w += 0.65;
+            p.lines.add(over50 + " of " + n + " sectors are above their 50-day average, "
+                    + over200 + " above their 200-day");
+            StringBuilder top = new StringBuilder(), bot = new StringBuilder();
+            boolean[] used = new boolean[SECTOR.length];
+            for (int pick = 0; pick < 3; pick++) {
+                int hi = -1, lo = -1;
+                for (int i = 0; i < SECTOR.length; i++) {
+                    if (!got[i] || used[i]) continue;
+                    if (hi < 0 || perf[i] > perf[hi]) hi = i;
+                }
+                if (hi >= 0) {
+                    used[hi] = true;
+                    top.append(pick == 0 ? "" : ", ").append(SECTOR_NAME[hi])
+                            .append(f(" %+.1f%%", perf[hi]));
+                }
+                for (int i = 0; i < SECTOR.length; i++) {
+                    if (!got[i] || used[i]) continue;
+                    if (lo < 0 || perf[i] < perf[lo]) lo = i;
+                }
+                if (lo >= 0) {
+                    used[lo] = true;
+                    bot.append(pick == 0 ? "" : ", ").append(SECTOR_NAME[lo])
+                            .append(f(" %+.1f%%", perf[lo]));
+                }
+            }
+            out.leaders = top.toString();
+            out.laggards = bot.toString();
+        }
+        if (has(in.rsp, 21) && has(in.spy, 21)) {
+            double rel = pct(in.rsp, 20) - pct(in.spy, 20);
+            sum += clamp(rel / 2.5) * 100 * 0.15;
+            w += 0.15;
+            if (rel <= -1.5) {
+                p.lines.add(f("The average stock is lagging the S&P by %.1f%% this month: a "
+                        + "few giants are carrying the index", -rel));
+            } else if (rel >= 1.5) {
+                p.lines.add(f("The average stock is beating the S&P by %.1f%% this month: "
+                        + "the move is broad", rel));
+            }
+        }
+        int megaN = 0, megaBull = 0, megaBear = 0;
+        for (MarketData.Series s : in.mega) {
+            if (!has(s, 210)) continue;
+            Rating.Result r = Rating.rate(s, false);
+            if (!r.ok) continue;
+            megaN++;
+            if (r.score >= 25) megaBull++;
+            else if (r.score <= -25) megaBear++;
+        }
+        if (megaN >= 4) {
+            sum += (megaBull - megaBear) * 100.0 / megaN * 0.2;
+            w += 0.2;
+            p.lines.add(megaBull + " of the " + megaN + " biggest stocks rate bullish, "
+                    + megaBear + " bearish");
+        }
+        if (w == 0) return null;
+        p.score = (int) Math.round(sum / w);
+        return p;
+    }
+
+    /** The VIX: how big a swing traders are paying to insure against. */
+    private static Part fear(In in, Out out) {
+        if (!has(in.vix, 25)) return null;
+        Part p = new Part();
+        p.name = "Fear (the VIX)";
+        p.weight = 20;
+        double v = last(in.vix), avg = sma(in.vix, 20);
+        out.swing = v / 16;
+        double level = lerp(v, 12, 85, 15, 60, 18, 20, 21, -15, 25, -50, 30, -80, 40, -100);
+        double change = clamp(-(v / avg - 1) / 0.25) * 100;
+        double sum = level * 0.6 + change * 0.2, w = 0.8;
+        p.lines.add(f("VIX %.1f (%s). That prices in S&P swings of about %.1f%% a day", v,
+                v < 15 ? "calm" : v < 20 ? "normal" : v < 25 ? "nervous" : v < 30 ? "fearful"
+                        : "panic", out.swing));
+        if (v > avg * 1.15) p.lines.add(f("Fear is rising: %.0f%% over its 20-day average",
+                (v / avg - 1) * 100));
+        else if (v < avg * 0.87) p.lines.add("Fear is draining away from its 20-day average");
+        if (has(in.vix3m, 1)) {
+            double ratio = v / last(in.vix3m);
+            sum += lerp(ratio, 0.82, 60, 0.92, 20, 1.0, -50, 1.1, -100) * 0.2;
+            w += 0.2;
+            if (ratio >= 1) {
+                p.lines.add("Short-term fear is higher than three-month fear. That only "
+                        + "happens under real stress");
+            }
+        }
+        p.score = (int) Math.round(sum / w);
+        return p;
+    }
+
+    /** Whether money is reaching for risk or hiding. */
+    private static Part appetite(In in) {
+        Part p = new Part();
+        p.name = "Risk appetite";
+        p.weight = 15;
+        double sum = 0;
+        int n = 0;
+        if (has(in.hyg, 21) && has(in.lqd, 21)) {
+            double rel = pct(in.hyg, 20) - pct(in.lqd, 20);
+            sum += clamp(rel / 1.5) * 100;
+            n++;
+            if (rel <= -1) p.lines.add("Junk bonds are lagging safe bonds: lenders are "
+                    + "getting nervous");
+            else if (rel >= 1) p.lines.add("Junk bonds are beating safe bonds: lenders are "
+                    + "relaxed");
+        }
+        if (has(in.sector[2], 21) && has(in.sector[8], 21)) {
+            double rel = pct(in.sector[2], 20) - pct(in.sector[8], 20);
+            sum += clamp(rel / 4) * 100;
+            n++;
+            if (rel >= 2) p.lines.add("Shoppers' stocks are beating staples: offense is "
+                    + "leading");
+            else if (rel <= -2) p.lines.add("Staples are beating shoppers' stocks: defense "
+                    + "is leading");
+        }
+        if (has(in.index[3], 21) && has(in.index[0], 21)) {
+            double rel = pct(in.index[3], 20) - pct(in.index[0], 20);
+            sum += clamp(rel / 4) * 100;
+            n++;
+            if (rel >= 2) p.lines.add("Small companies are beating the S&P: risk is being "
+                    + "bought");
+            else if (rel <= -2) p.lines.add("Small companies are lagging the S&P");
+        }
+        if (n == 0) return null;
+        p.score = (int) Math.round(sum / n);
+        if (p.lines.isEmpty()) p.lines.add("No strong lean between risky and safe assets");
+        return p;
+    }
+
+    /** Fast moves in rates or the dollar are a headwind for stocks. */
+    private static Part rates(In in) {
+        Part p = new Part();
+        p.name = "Rates and the dollar";
+        p.weight = 5;
+        double sum = 0;
+        int n = 0;
+        if (has(in.tnx, 6)) {
+            double[] c = in.tnx.values;
+            double bps = (c[c.length - 1] - c[c.length - 6]) * 100;
+            sum += -clamp(bps / 25) * 100;
+            n++;
+            p.lines.add(f("10-year yield %.2f%%, %s %.0f hundredths of a point this week%s",
+                    c[c.length - 1], bps >= 0 ? "up" : "down", Math.abs(bps),
+                    bps >= 15 ? ": a fast rise, which leans on stocks, tech most" : ""));
+        }
+        if (has(in.dxy, 6)) {
+            double ch = pct(in.dxy, 5);
+            sum += -clamp(ch / 2) * 100;
+            n++;
+            if (Math.abs(ch) >= 1) {
+                p.lines.add(f("The dollar is %s %.1f%% this week", ch > 0 ? "up" : "down",
+                        Math.abs(ch)));
+            }
+        }
+        if (n == 0) return null;
+        p.score = (int) Math.round(sum / n);
+        return p;
+    }
+
+    // ------------------------------------------------------------------ today's tape
+
+    static final int CLOSED = 0, PRE = 1, OPENING = 2, OPEN = 3, AFTER = 4;
+
+    /** What SPY is doing in the session that's on (or the last one). */
+    static final class Tape {
+        int state = CLOSED;
+        double prevClose = Double.NaN, prevHigh = Double.NaN, prevLow = Double.NaN;
+        double open = Double.NaN, last = Double.NaN, vwap = Double.NaN, hi = Double.NaN,
+                lo = Double.NaN, orHi = Double.NaN, orLo = Double.NaN, gap = Double.NaN,
+                change = Double.NaN, above = Double.NaN;
+        int crosses, minutes;
+        String kind = "", why = "";
+        int score;
+        boolean scored;
+    }
+
+    /** dailyAtrPct: SPY's usual daily range in percent, for judging how big today is. */
+    static Tape tape(MarketData.Series s, long now, double dailyAtrPct) {
+        Tape t = new Tape();
+        if (s == null || !s.ok() || s.hi.length != s.values.length || s.values.length < 30) {
+            return t;
+        }
+        int n = s.values.length;
+        int today = ymd(now), lastDay = ymd(s.times[n - 1]);
+        // The session to read: today's if it has bars, otherwise the newest one.
+        int day = lastDay;
+        int first = n, firstReg = -1, lastReg = -1;
+        for (int i = n - 1; i >= 0 && ymd(s.times[i]) == day; i--) first = i;
+        for (int i = first; i < n; i++) {
+            int m = minute(s.times[i]);
+            if (m >= 570 && m < 960) {
+                if (firstReg < 0) firstReg = i;
+                lastReg = i;
+            }
+        }
+        // Yesterday's regular session.
+        int pe = -1;
+        for (int i = first - 1; i >= 0; i--) {
+            int m = minute(s.times[i]);
+            if (m >= 570 && m < 960) {
+                pe = i;
+                break;
+            }
+        }
+        if (pe >= 0) {
+            int pd = ymd(s.times[pe]);
+            t.prevClose = s.values[pe];
+            t.prevHigh = -Double.MAX_VALUE;
+            t.prevLow = Double.MAX_VALUE;
+            for (int i = pe; i >= 0 && ymd(s.times[i]) == pd; i--) {
+                int m = minute(s.times[i]);
+                if (m < 570 || m >= 960) continue;
+                t.prevHigh = Math.max(t.prevHigh, s.hi[i]);
+                t.prevLow = Math.min(t.prevLow, s.lo[i]);
+            }
+        }
+        t.last = s.values[n - 1];
+        if (firstReg < 0) {
+            // Nothing from regular hours yet on the newest day.
+            if (day == today && minute(now) < 570 && !Double.isNaN(t.prevClose)) {
+                t.state = PRE;
+                t.gap = (t.last / t.prevClose - 1) * 100;
+                t.kind = Math.abs(t.gap) < 0.25 ? "Flat before the open"
+                        : f("Pointing to a %.1f%% gap %s", Math.abs(t.gap),
+                        t.gap > 0 ? "up" : "down");
+                t.why = "Pre-market prices are thin and can change by the open.";
+                t.score = (int) Math.round(clamp(t.gap / 1.0) * 60);
+                t.scored = true;
+            }
+            return t;
+        }
+        t.open = s.open[firstReg];
+        if (!Double.isNaN(t.prevClose)) t.gap = (t.open / t.prevClose - 1) * 100;
+        double pv = 0, vol = 0;
+        t.hi = -Double.MAX_VALUE;
+        t.lo = Double.MAX_VALUE;
+        t.orHi = -Double.MAX_VALUE;
+        t.orLo = Double.MAX_VALUE;
+        int aboveN = 0, count = 0, side = 0;
+        for (int i = firstReg; i <= lastReg; i++) {
+            int m = minute(s.times[i]);
+            if (m < 570 || m >= 960) continue;
+            double typical = (s.hi[i] + s.lo[i] + s.values[i]) / 3;
+            double v = Math.max(1, s.volume[i]);
+            pv += typical * v;
+            vol += v;
+            double vw = pv / vol;
+            t.hi = Math.max(t.hi, s.hi[i]);
+            t.lo = Math.min(t.lo, s.lo[i]);
+            if (m < 600) {
+                t.orHi = Math.max(t.orHi, s.hi[i]);
+                t.orLo = Math.min(t.orLo, s.lo[i]);
+            }
+            count++;
+            int sd = s.values[i] > vw ? 1 : -1;
+            if (sd > 0) aboveN++;
+            if (side != 0 && sd != side) t.crosses++;
+            side = sd;
+        }
+        t.vwap = pv / vol;
+        t.above = count == 0 ? 0.5 : (double) aboveN / count;
+        double px = s.values[lastReg];
+        t.last = px;
+        t.minutes = minute(s.times[lastReg]) - 570 + 5;
+        if (!Double.isNaN(t.prevClose)) t.change = (px / t.prevClose - 1) * 100;
+        boolean live = day == today && minute(now) >= 570 && minute(now) < 960;
+        t.state = !live ? (day == today ? AFTER : CLOSED) : t.minutes < 30 ? OPENING : OPEN;
+
+        double atr = dailyAtrPct > 0 ? dailyAtrPct : 1;
+        double fromOpen = (px / t.open - 1) * 100;
+        double range = (t.hi - t.lo) / px * 100;
+        boolean bigGap = !Double.isNaN(t.gap) && Math.abs(t.gap) >= 0.4;
+        if (t.state == OPENING) {
+            t.kind = "The opening half hour";
+            t.why = "The first 30 minutes set the opening range. Its high and low are the "
+                    + "lines to watch for the rest of the day.";
+        } else if (bigGap && t.gap > 0 && px < t.open && px < t.vwap && px > t.prevClose) {
+            t.kind = "Gap up being sold";
+            t.why = f("Opened %.1f%% higher but has traded down from the open and sits "
+                    + "under VWAP. Yesterday's close (%s) hasn't been reached yet.", t.gap,
+                    px(t.prevClose));
+        } else if (bigGap && t.gap < 0 && px > t.open && px > t.vwap && px < t.prevClose) {
+            t.kind = "Gap down being bought";
+            t.why = f("Opened %.1f%% lower but has traded up from the open and sits over "
+                    + "VWAP. Yesterday's close (%s) hasn't been reached yet.", -t.gap,
+                    px(t.prevClose));
+        } else if (px > t.orHi && t.above >= 0.75 && px > t.vwap && fromOpen >= 0.5 * atr) {
+            t.kind = "Trend day up";
+            t.why = f("Above the opening range, above VWAP for %.0f%% of the day and up "
+                    + "%.1f%% from the open.", t.above * 100, fromOpen);
+        } else if (px < t.orLo && t.above <= 0.25 && px < t.vwap && fromOpen <= -0.5 * atr) {
+            t.kind = "Trend day down";
+            t.why = f("Below the opening range, under VWAP for %.0f%% of the day and down "
+                    + "%.1f%% from the open.", (1 - t.above) * 100, -fromOpen);
+        } else if (t.crosses >= 4 || (px <= t.orHi && px >= t.orLo && t.minutes >= 90)) {
+            t.kind = "Range day (chop)";
+            t.why = f("Price has crossed VWAP %d times and is %s the opening range. "
+                    + "Today's range is %.1f%% against a usual %.1f%%.", t.crosses,
+                    px <= t.orHi && px >= t.orLo ? "still inside" : "back near", range, atr);
+        } else if (px > t.vwap) {
+            t.kind = "Leaning up";
+            t.why = "Over VWAP, but not a clean trend day so far.";
+        } else {
+            t.kind = "Leaning down";
+            t.why = "Under VWAP, but not a clean trend day so far.";
+        }
+        double sc = (px > t.vwap ? 35 : -35);
+        if (!Double.isNaN(t.change)) sc += clamp(t.change / atr) * 35;
+        if (t.state != OPENING) sc += px > t.orHi ? 30 : px < t.orLo ? -30 : 0;
+        t.score = (int) Math.round(Math.max(-100, Math.min(100, sc)));
+        t.scored = true;
+        return t;
+    }
+
+    // ------------------------------------------------------------------ the calendar
+
+    /** Scheduled reports around now, and how the S&P took the ones already out. */
+    private static Part news(In in, Out out) {
+        int today = ymd(in.now);
+        MarketData.Series spx = in.index[0];
+        double sum = 0;
+        int n = 0;
+        for (Econ.Ev e : Econ.between(Econ.addDays(today, -7), Econ.addDays(today, 2))) {
+            if (e.level() < 2) continue;
+            long at = Econ.at(e);
+            String when = e.day == today ? "Today" : Econ.dayLong(e.day);
+            if (at > in.now) {
+                out.news.add(when + ", " + clockNy(e) + " New York: " + e.name() + " ("
+                        + e.impact().toLowerCase(Locale.US) + " impact, still to come)");
+                continue;
+            }
+            // Out already: how did the S&P close that day (or trade so far)?
+            String took = "";
+            if (has(spx, 3) && e.type != Econ.WATCH) {
+                int k = -1;
+                for (int i = spx.values.length - 1; i >= 1; i--) {
+                    if (ymd(spx.times[i]) == e.day) {
+                        k = i;
+                        break;
+                    }
+                }
+                if (k > 0) {
+                    double mv = (spx.values[k] / spx.values[k - 1] - 1) * 100;
+                    took = f(": the S&P %s %.1f%% that day, so the market took it %s",
+                            mv >= 0 ? "rose" : "fell", Math.abs(mv),
+                            mv >= 0.5 ? "well" : mv <= -0.5 ? "badly" : "in stride");
+                    int age = Math.max(0, spx.values.length - 1 - k);
+                    sum += clamp(mv / 1.2) * 100 * (age <= 1 ? 1 : 0.5);
+                    n++;
+                }
+            }
+            out.news.add(when + ": " + e.name() + " came out" + took);
+        }
+        if (n == 0) return null;
+        Part p = new Part();
+        p.name = "Reaction to the latest reports";
+        p.weight = 5;
+        p.score = (int) Math.round(Math.max(-100, Math.min(100, sum / n)));
+        p.lines.add("How the S&P traded on the days of the last " + n + " big report"
+                + (n == 1 ? "" : "s") + ". The app sees the reaction, not the numbers "
+                + "themselves");
+        return p;
+    }
+
+    private static String clockNy(Econ.Ev e) {
+        int m = e.etMinutes();
+        int h = m / 60 % 12 == 0 ? 12 : m / 60 % 12;
+        return f("%d:%02d %s", h, m % 60, m >= 720 ? "PM" : "AM");
+    }
+
+    /** The biggest report still to come today, or null. */
+    private static Econ.Ev pending(In in) {
+        Econ.Ev best = null;
+        for (Econ.Ev e : Econ.on(ymd(in.now))) {
+            if (Econ.at(e) > in.now && (best == null || e.level() > best.level())) best = e;
+        }
+        return best;
+    }
+
+    // ------------------------------------------------------------------ the verdict
+
+    static Out read(In in) {
+        Out out = new Out();
+        Part trend = trend(in, out);
+        if (trend == null) {
+            out.why = "The index prices didn't load. Check the internet and try again.";
+            return out;
+        }
+        out.parts.add(trend);
+        Part b = breadth(in, out);
+        if (b != null) out.parts.add(b);
+        Part fear = fear(in, out);
+        if (fear != null) out.parts.add(fear);
+        Part ap = appetite(in);
+        if (ap != null) out.parts.add(ap);
+        Part rt = rates(in);
+        if (rt != null) out.parts.add(rt);
+
+        Tape tape = null;
+        Econ.Ev wait = null;
+        if (in.live) {
+            double atrPct = 1;
+            if (has(in.spy, 20)) {
+                atrPct = Rating.atr(in.spy.hi, in.spy.lo, in.spy.values) / last(in.spy) * 100;
+            }
+            tape = tape(in.tape, in.now, atrPct);
+            if (tape.scored) {
+                Part tp = new Part();
+                tp.name = tape.state == PRE ? "Before the open" : tape.state == OPEN
+                        || tape.state == OPENING ? "Today's tape (SPY)" : "The last session (SPY)";
+                tp.weight = tape.state == OPEN ? 10 : 6;
+                tp.score = tape.score;
+                tp.lines.add(tape.kind + (Double.isNaN(tape.change) ? ""
+                        : f(", %+.1f%% on the day", tape.change)));
+                out.parts.add(tp);
+            }
+            Part nw = news(in, out);
+            if (nw != null) out.parts.add(nw);
+            wait = pending(in);
+        }
+
+        double sum = 0, w = 0;
+        for (Part p : out.parts) {
+            sum += p.score * p.weight;
+            w += p.weight;
+        }
+        out.score = (int) Math.round(sum / w);
+        out.label = Rating.label(out.score);
+        regime(in, out, trend.score, b == null ? 0 : b.score);
+        dayType(out, tape, wait);
+        playbook(in, out, tape, wait);
+        out.headline = out.label + " " + Rating.signed(out.score) + ". " + out.regime + ". "
+                + out.day + ".";
+        out.ok = true;
+        return out;
+    }
+
+    static final String R_CALM = "Calm uptrend", R_NERVOUS = "Uptrend with nerves",
+            R_PULLBACK = "Pullback inside an uptrend", R_CORRECTION = "Correction",
+            R_BEAR = "Downtrend", R_RALLY = "Rally inside a downtrend",
+            R_RECOVER = "Recovery attempt", R_PANIC = "Panic selling",
+            R_RANGE = "Sideways range";
+
+    private static void regime(In in, Out out, int trendScore, int breadthScore) {
+        MarketData.Series s = in.index[0];
+        if (!has(s, 210)) s = in.spy;
+        if (!has(s, 210)) {
+            out.regime = trendScore >= 25 ? R_CALM : trendScore <= -25 ? R_BEAR : R_RANGE;
+            return;
+        }
+        double px = last(s), m50 = sma(s, 50), m200 = sma(s, 200);
+        double hi = 0;
+        for (int k = Math.max(0, s.hi.length - 252); k < s.hi.length; k++) {
+            hi = Math.max(hi, s.hi[k]);
+        }
+        double off = (hi - px) / hi * 100;
+        double vix = has(in.vix, 1) ? last(in.vix) : 18;
+        boolean stress = has(in.vix, 1) && has(in.vix3m, 1) && vix / last(in.vix3m) >= 1;
+        Rating.Result r = Rating.rate(s, false);
+        boolean flat = r.ok && !Double.isNaN(r.adx) && r.adx < 18 && Math.abs(r.score) < 25
+                && Math.abs(px / m50 - 1) < 0.03;
+        String where = f("The S&P is %.1f%% off its high, %s its 50-day and %s its 200-day, "
+                        + "VIX %.0f.", off, px > m50 ? "above" : "below",
+                px > m200 ? "above" : "below", vix);
+        if (vix >= 30 || (stress && off >= 8)) {
+            out.regime = R_PANIC;
+        } else if (px > m200 && m50 > m200) {
+            if (px > m50) out.regime = flat ? R_RANGE : vix >= 20 ? R_NERVOUS : R_CALM;
+            else out.regime = off >= 10 ? R_CORRECTION : R_PULLBACK;
+        } else if (px > m200) {
+            out.regime = R_RECOVER;
+        } else if (m50 > m200) {
+            out.regime = off >= 10 ? R_CORRECTION : R_PULLBACK;
+        } else {
+            out.regime = px > m50 ? R_RALLY : R_BEAR;
+        }
+        out.regimeWhy = where + (breadthScore <= -25 && trendScore >= 25
+                ? " The indexes look better than the average stock does." : "");
+    }
+
+    private static void dayType(Out out, Tape t, Econ.Ev wait) {
+        if (t == null || t.kind.isEmpty()) {
+            out.day = "Market closed";
+            out.dayWhy = "No session is on. This is the read going into the next open.";
+        } else if (t.state == AFTER || t.state == CLOSED) {
+            out.day = "Market closed (last session: " + t.kind.toLowerCase(Locale.US) + ")";
+            out.dayWhy = t.why;
+        } else {
+            out.day = t.kind;
+            out.dayWhy = t.why;
+        }
+        if (wait != null) {
+            out.dayWhy += " Still to come today at " + clockNy(wait) + " New York: "
+                    + wait.shortName() + ".";
+        }
+    }
+
+    private static void playbook(In in, Out out, Tape t, Econ.Ev wait) {
+        List<String> p = out.play, c = out.careful;
+        String rg = out.regime;
+        // The kind of market.
+        if (rg.equals(R_CALM)) {
+            p.add("Buying dips is what has been working: pullbacks to VWAP or the 9 and 20 "
+                    + "averages in strong stocks, in the direction of the trend.");
+            p.add("Winners can be held longer than usual. Trends persist in calm markets.");
+            c.add("Shorting strength. Weak-looking spots tend to get bought.");
+        } else if (rg.equals(R_NERVOUS)) {
+            p.add("The trend is still up, so longs on pullbacks are the higher-odds side, "
+                    + "but take profits quicker: swings are bigger than the trend suggests.");
+            c.add("Full-size positions. Bigger daily swings stop out normal-size stops.");
+        } else if (rg.equals(R_PULLBACK)) {
+            p.add("Wait for the dip to stop falling first: a higher low on the 15 or 30 "
+                    + "minute chart, or a reclaim of VWAP, before buying.");
+            p.add("For long-term buys this is the kind of market the dip check is for. "
+                    + "Buying in pieces beats guessing the exact low.");
+            c.add("Buying the first red candle. Pullbacks often take a second leg down.");
+        } else if (rg.equals(R_CORRECTION)) {
+            p.add("Bounces are sharp but often fail at the 20 and 50-day averages. Quick "
+                    + "trades both ways work better than holding.");
+            p.add("Long-term money: this is where quality goes on sale. Scale in slowly "
+                    + "and check each name's long trend first.");
+            c.add("Assuming the low is in. Wait for the S&P to get back over its 50-day.");
+        } else if (rg.equals(R_BEAR)) {
+            p.add("The higher-odds side is short, or out. Rallies into the 20-day average "
+                    + "or VWAP tend to get sold.");
+            p.add("If buying, keep it small and quick, and only the strongest stocks.");
+            c.add("Buying dips the way you would in an uptrend. In downtrends, dips keep "
+                    + "dipping.");
+        } else if (rg.equals(R_RALLY)) {
+            p.add("Counter-trend rallies can be fast and tradeable on the long side, but "
+                    + "the 50 and 200-day averages overhead are where they usually stall.");
+            c.add("Trusting it too soon. It isn't an uptrend again until the S&P holds "
+                    + "above its 200-day.");
+        } else if (rg.equals(R_RECOVER)) {
+            p.add("The market is trying to turn. Leaders show up first: the stocks making "
+                    + "new highs while the index is still repairing are the ones to watch.");
+            c.add("Going all in. Recoveries often retest before they stick.");
+        } else if (rg.equals(R_PANIC)) {
+            p.add("Size down hard, or wait. Moves are huge both ways and stops get run.");
+            p.add("Panics end with a washout day and a sharp reversal. The safer entry is "
+                    + "after the VIX starts falling, not while it's still rising.");
+            c.add("Catching the falling knife with full size, and holding shorts into a "
+                    + "snap-back rally.");
+        } else {
+            p.add("Range rules: buy near the bottom of the range, sell near the top, and "
+                    + "take profits fast. Breakouts fail more often than they work.");
+            c.add("Chasing moves in the middle of the range.");
+        }
+        // The kind of day.
+        if (t != null && (t.state == OPEN || t.state == OPENING || t.state == PRE)) {
+            String k = t.kind;
+            if (k.equals("Trend day up")) {
+                p.add("Today: trend day up. Buy pullbacks to VWAP or the 9 average on the "
+                        + "5 minute chart and trail the stop. Don't fade it: trend days "
+                        + "often close near their high.");
+            } else if (k.equals("Trend day down")) {
+                p.add("Today: trend day down. Bounces to VWAP are sell spots, and trend "
+                        + "days often close near their low. Longs are fighting the tape.");
+            } else if (k.startsWith("Range day")) {
+                p.add("Today: chop. Fade the edges of the opening range back toward VWAP, "
+                        + "take profits quickly, or sit it out. Fewer trades is the edge.");
+                c.add("Breakout trades today, until price leaves the opening range and "
+                        + "holds.");
+            } else if (k.equals("Gap up being sold")) {
+                p.add("Today: the gap up is fading. The usual target is yesterday's close "
+                        + "(the gap fill). Longs wait for VWAP to be reclaimed.");
+            } else if (k.equals("Gap down being bought")) {
+                p.add("Today: the gap down is being bought. The usual target is "
+                        + "yesterday's close (the gap fill). Shorts wait for VWAP to fail.");
+            } else if (t.state == OPENING) {
+                p.add("Today: let the first 30 minutes finish. Then trade the break of the "
+                        + "opening range in the direction of the bigger trend.");
+            } else if (t.state == PRE) {
+                p.add("Before the open: " + t.kind.toLowerCase(Locale.US) + ". Big gaps "
+                        + "either run (gap and go) or fill. The first 15 to 30 minutes "
+                        + "tell you which.");
+            } else {
+                p.add("Today: " + k.toLowerCase(Locale.US) + ", no clean trend. VWAP is "
+                        + "the line: longs above it, shorts below it.");
+            }
+        }
+        // The calendar.
+        if (wait != null) {
+            c.add(wait.shortName() + " at " + clockNy(wait) + " New York. Markets usually "
+                    + "go quiet before it and whip both ways in the first minutes after. "
+                    + "The second move is often the real one.");
+        }
+        // Fear sets the size.
+        if (!Double.isNaN(out.swing)) {
+            if (out.swing >= 1.5) {
+                p.add(f("Size: the VIX implies swings of about %.1f%% a day in the S&P. "
+                        + "Smaller positions and wider stops than normal.", out.swing));
+            } else if (out.swing <= 0.9) {
+                p.add(f("Size: swings are small (about %.1f%% a day), so normal size, but "
+                        + "targets need to be modest too.", out.swing));
+            }
+        }
+        if (!out.leaders.isEmpty()) {
+            p.add("Where money is going this month: " + out.leaders + ". Leaving: "
+                    + out.laggards + ". Longs work best in the leaders.");
+        }
+        // Levels.
+        if (t != null && !Double.isNaN(t.prevClose)) {
+            out.levels.add("SPY yesterday: high " + px(t.prevHigh) + ", low " + px(t.prevLow)
+                    + ", close " + px(t.prevClose));
+            if (!Double.isNaN(t.vwap)) {
+                out.levels.add("SPY " + (t.state == OPEN || t.state == OPENING ? "today"
+                        : "last session") + ": VWAP " + px(t.vwap) + ", opening range "
+                        + px(t.orLo) + " to " + px(t.orHi) + ", high " + px(t.hi) + ", low "
+                        + px(t.lo));
+            }
+        }
+        if (has(in.spy, 210)) {
+            out.levels.add("SPY averages: 20-day " + px(sma(in.spy, 20)) + ", 50-day "
+                    + px(sma(in.spy, 50)) + ", 200-day " + px(sma(in.spy, 200)));
+        }
+    }
+
+    // ------------------------------------------------------------------ proof
+
+    /** The bars of s up to and including time t (at least 60 of them), or null. */
+    private static MarketData.Series upTo(MarketData.Series s, long t) {
+        if (s == null || !s.ok() || s.hi.length != s.values.length) return null;
+        int lo = 0, hi = s.times.length;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (s.times[mid] <= t) lo = mid + 1;
+            else hi = mid;
+        }
+        if (lo < 30) return null;
+        return Rating.window(s, Math.max(0, lo - 262), lo);
+    }
+
+    /** The inputs as they stood at the close of the S&P's bar k (no tape, no calendar). */
+    static In asOf(In in, int k) {
+        long t = in.index[0].times[k] + 12 * 3600000L;
+        In o = new In();
+        o.live = false;
+        o.now = t;
+        for (int i = 0; i < INDEX.length; i++) o.index[i] = upTo(in.index[i], t);
+        for (int i = 0; i < SECTOR.length; i++) o.sector[i] = upTo(in.sector[i], t);
+        for (int i = 0; i < MEGA.length; i++) o.mega[i] = upTo(in.mega[i], t);
+        o.vix = upTo(in.vix, t);
+        o.vix3m = upTo(in.vix3m, t);
+        o.spy = upTo(in.spy, t);
+        o.rsp = upTo(in.rsp, t);
+        o.hyg = upTo(in.hyg, t);
+        o.lqd = upTo(in.lqd, t);
+        o.tnx = upTo(in.tnx, t);
+        o.dxy = upTo(in.dxy, t);
+        return o;
+    }
+
+    /**
+     * The score on each of the last days trading days, rebuilt from only what was known at
+     * that day's close, against the S&P's move over the next ahead days. Same bands and
+     * text as the setup rating's track record.
+     */
+    static Rating.Track[] backtest(In in, int days, int ahead) {
+        Rating.Track[] t = new Rating.Track[Rating.BANDS.length + 1];
+        for (int i = 0; i < t.length; i++) {
+            t[i] = new Rating.Track();
+            t[i].name = i < Rating.BANDS.length ? Rating.BANDS[i] : "Any day (baseline)";
+        }
+        MarketData.Series s = in.index[0];
+        if (!has(s, 260)) return t;
+        int n = s.values.length;
+        double[] sum = new double[t.length];
+        for (int k = Math.max(215, n - ahead - days); k < n - ahead; k++) {
+            Out o = read(asOf(in, k));
+            if (!o.ok) continue;
+            double move = (s.values[k + ahead] / s.values[k] - 1) * 100;
+            for (int b : new int[]{Rating.band(o.score), Rating.BANDS.length}) {
+                t[b].count++;
+                if (move > 0) t[b].up++;
+                sum[b] += move;
+            }
+        }
+        for (int i = 0; i < t.length; i++) t[i].avg = t[i].count == 0 ? 0 : sum[i] / t[i].count;
+        return t;
+    }
+}

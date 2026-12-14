@@ -16,6 +16,13 @@ final class TheoryData {
     private static volatile Theory.In lastIn;
     private static volatile Theory.Out lastOut;
     private static volatile long lastAt;
+    // Slow-moving sources are kept longer than prices.
+    private static double[][] wide;
+    private static long wideAt, optAt, slowAt;
+    private static String chain;
+    private static TheoryX.Fred[] fred;
+    private static java.util.List<TheoryX.Fc> forecasts;
+    private static long[] earn;
 
     private TheoryData() {
     }
@@ -88,6 +95,94 @@ final class TheoryData {
                 in.tape = MarketData.fetchBars("SPY", 1, true);
             }
         });
+        pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                in.es = MarketData.fetchBars("ES=F", 1, true);
+            }
+        });
+        pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                in.nq = MarketData.fetchBars("NQ=F", 1, true);
+            }
+        });
+        final long now = in.now;
+        // 100 stocks, 20 to a request, every 15 minutes.
+        if (wide == null || now - wideAt > 15 * 60000L) {
+            final double[][] fresh = new double[TheoryX.WIDE.length][];
+            for (int from = 0; from < TheoryX.WIDE.length; from += 20) {
+                final int start = from;
+                pool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        String[] part = java.util.Arrays.copyOfRange(TheoryX.WIDE, start,
+                                Math.min(TheoryX.WIDE.length, start + 20));
+                        double[][] got = MarketData.spark(part);
+                        System.arraycopy(got, 0, fresh, start, got.length);
+                    }
+                });
+            }
+            wide = fresh;
+            wideAt = now;
+        }
+        // The SPY options chain (a few megabytes), every 30 minutes.
+        if (chain == null || now - optAt > 30 * 60000L) {
+            optAt = now;
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        chain = MarketData.httpBig("https://cdn.cboe.com/api/global/"
+                                + "delayed_quotes/options/SPY.json", 12000000);
+                    } catch (Throwable e) {
+                        chain = null;
+                    }
+                }
+            });
+        }
+        // The economy's numbers, report forecasts and earnings dates, every 4 hours.
+        if (fred == null || now - slowAt > 4 * 3600000L) {
+            slowAt = now;
+            final TheoryX.Fred[] fr = new TheoryX.Fred[TheoryX.FRED.length];
+            fred = fr;
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.add(java.util.Calendar.MONTH, -30);
+            final String since = new java.text.SimpleDateFormat("yyyy-MM-dd",
+                    java.util.Locale.US).format(c.getTime());
+            for (int i = 0; i < fr.length; i++) {
+                final int k = i;
+                pool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            fr[k] = TheoryX.parseFred(TheoryX.FRED[k], MarketData.http(
+                                    "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
+                                            + TheoryX.FRED[k] + "&cosd=" + since));
+                        } catch (Exception e) {
+                            fr[k] = null;
+                        }
+                    }
+                });
+            }
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        forecasts = TheoryX.parseForecasts(MarketData.http(
+                                "https://nfs.faireconomy.media/ff_calendar_thisweek.json"));
+                    } catch (Exception e) {
+                        forecasts = null;
+                    }
+                }
+            });
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    earn = MarketData.earnings(Theory.MEGA);
+                }
+            });
+        }
         pool.shutdown();
         try {
             pool.awaitTermination(90, TimeUnit.SECONDS);
@@ -95,6 +190,23 @@ final class TheoryData {
             Thread.currentThread().interrupt();
         }
         in.now = System.currentTimeMillis();
+        in.wide = wide;
+        in.fred = fred;
+        in.forecasts = forecasts;
+        in.earn = earn;
+        boolean any = false;
+        if (fred != null) for (TheoryX.Fred f : fred) any |= f != null && f.v.length > 0;
+        // Nothing came back: try again next time instead of waiting four hours.
+        if (!any && forecasts == null && earn == null) slowAt = 0;
+        try {
+            String body = chain;
+            if (body != null && in.spy != null && in.spy.ok()) {
+                in.opt = TheoryX.parseChain(body, "SPY", in.spy.last, Theory.ymd(in.now));
+                if (!in.opt.ok) chain = null;
+            }
+        } catch (Throwable e) {
+            in.opt = null;
+        }
         return in;
     }
 
@@ -106,6 +218,7 @@ final class TheoryData {
         long now = System.currentTimeMillis();
         if (lastOut != null && now - lastAt < maxAgeMs) return lastOut;
         RateTools.init(c);
+        Theory.setTuning(Prefs.getString(c, "theoryW"));
         Theory.In in = fetch();
         Theory.Out out = Theory.read(in);
         if (out.ok) {

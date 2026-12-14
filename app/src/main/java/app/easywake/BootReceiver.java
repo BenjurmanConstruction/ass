@@ -13,6 +13,7 @@ public class BootReceiver extends BroadcastReceiver {
         Alerts.schedule(c);
         Water.schedule(c);
         WeekAlerts.schedule(c);
+        TheoryBrief.schedule(c);
         StopwatchAlerts.schedule(c);
     }
 }

@@ -32,13 +32,54 @@ final class Theory {
         MarketData.Series vix, vix3m, spy, rsp, hyg, lqd, tnx, dxy;
         /** SPY 5-minute bars over the last few days, pre-market and after-hours included. */
         MarketData.Series tape;
+        /** S&P and Nasdaq futures, 5-minute bars, for the move since the 4 PM close. */
+        MarketData.Series es, nq;
+        /** Daily closes of TheoryX.WIDE, about three months each. */
+        double[][] wide;
+        TheoryX.Opt opt;
+        TheoryX.Fred[] fred;
+        java.util.List<TheoryX.Fc> forecasts;
+        /** When each of MEGA reports earnings next (epoch ms, 0 unknown). */
+        long[] earn;
         long now;
         /** False when replaying the past: the calendar and today's tape are left out. */
         boolean live = true;
     }
 
+    // Which part is which, for the weights.
+    static final int K_TREND = 0, K_BREADTH = 1, K_FEAR = 2, K_APPETITE = 3, K_RATES = 4,
+            K_TAPE = 5, K_NEWS = 6, K_FUTURES = 7, K_SEASON = 8, K_WIDE = 9, K_MACRO = 10;
+    static final String[] K_NAME = {"Trend of the indexes", "Sector breadth", "Fear (the VIX)",
+            "Risk appetite", "Rates and the dollar", "Today's tape", "Reaction to reports",
+            "Overnight futures", "Calendar habits", "Breadth across 100 stocks",
+            "The economy's numbers"};
+    /** Each part's normal share of the score. */
+    static final double[] BASE = {30, 14, 20, 15, 5, 10, 5, 8, 3, 12, 6};
+    /** Multipliers on BASE: 1 is normal. Set from saved tuning with setTuning(). */
+    static final double[] MULT = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+
+    static void setTuning(String raw) {
+        java.util.Arrays.fill(MULT, 1);
+        if (raw == null || raw.isEmpty()) return;
+        String[] f = raw.split(",");
+        for (int i = 0; i < MULT.length && i < f.length; i++) {
+            try {
+                MULT[i] = Math.max(0.25, Math.min(2, Double.parseDouble(f[i].trim())));
+            } catch (Exception e) {
+                MULT[i] = 1;
+            }
+        }
+    }
+
+    static String tuningText(double[] m) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < m.length; i++) sb.append(i == 0 ? "" : ",").append(f("%.2f", m[i]));
+        return sb.toString();
+    }
+
     static final class Part {
         String name = "";
+        int key;
         int score;
         double weight;
         final List<String> lines = new ArrayList<>();
@@ -58,6 +99,10 @@ final class Theory {
         final List<String> levels = new ArrayList<>();
         final List<String> news = new ArrayList<>();
         String leaders = "", laggards = "";
+        /** True in the week of monthly options expiration. */
+        boolean opex;
+        /** Which outside sources didn't load, in plain words. */
+        final List<String> missing = new ArrayList<>();
     }
 
     private Theory() {
@@ -128,7 +173,7 @@ final class Theory {
     private static Part trend(In in, Out out) {
         Part p = new Part();
         p.name = "Trend of the indexes";
-        p.weight = 30;
+        p.key = K_TREND;
         double sum = 0;
         int n = 0, bull = 0, bear = 0;
         for (int i = 0; i < INDEX.length; i++) {
@@ -166,8 +211,8 @@ final class Theory {
     /** How many parts of the market are joining in. */
     private static Part breadth(In in, Out out) {
         Part p = new Part();
-        p.name = "Breadth (how much of the market is joining in)";
-        p.weight = 20;
+        p.name = "Sector breadth (how much of the market is joining in)";
+        p.key = K_BREADTH;
         double sum = 0, w = 0;
         int n = 0, over50 = 0, over200 = 0;
         double[] perf = new double[SECTOR.length];
@@ -249,7 +294,7 @@ final class Theory {
         if (!has(in.vix, 25)) return null;
         Part p = new Part();
         p.name = "Fear (the VIX)";
-        p.weight = 20;
+        p.key = K_FEAR;
         double v = last(in.vix), avg = sma(in.vix, 20);
         out.swing = v / 16;
         double level = lerp(v, 12, 85, 15, 60, 18, 20, 21, -15, 25, -50, 30, -80, 40, -100);
@@ -278,7 +323,7 @@ final class Theory {
     private static Part appetite(In in) {
         Part p = new Part();
         p.name = "Risk appetite";
-        p.weight = 15;
+        p.key = K_APPETITE;
         double sum = 0;
         int n = 0;
         if (has(in.hyg, 21) && has(in.lqd, 21)) {
@@ -317,7 +362,7 @@ final class Theory {
     private static Part rates(In in) {
         Part p = new Part();
         p.name = "Rates and the dollar";
-        p.weight = 5;
+        p.key = K_RATES;
         double sum = 0;
         int n = 0;
         if (has(in.tnx, 6)) {
@@ -540,7 +585,7 @@ final class Theory {
         if (n == 0) return null;
         Part p = new Part();
         p.name = "Reaction to the latest reports";
-        p.weight = 5;
+        p.key = K_NEWS;
         p.score = (int) Math.round(Math.max(-100, Math.min(100, sum / n)));
         p.lines.add("How the S&P traded on the days of the last " + n + " big report"
                 + (n == 1 ? "" : "s") + ". The app sees the reaction, not the numbers "
@@ -594,7 +639,8 @@ final class Theory {
                 Part tp = new Part();
                 tp.name = tape.state == PRE ? "Before the open" : tape.state == OPEN
                         || tape.state == OPENING ? "Today's tape (SPY)" : "The last session (SPY)";
-                tp.weight = tape.state == OPEN ? 10 : 6;
+                tp.key = K_TAPE;
+                tp.weight = tape.state == OPEN ? 1 : 0.6;
                 tp.score = tape.score;
                 tp.lines.add(tape.kind + (Double.isNaN(tape.change) ? ""
                         : f(", %+.1f%% on the day", tape.change)));
@@ -603,10 +649,29 @@ final class Theory {
             Part nw = news(in, out);
             if (nw != null) out.parts.add(nw);
             wait = pending(in);
+            Part fu = TheoryX.futures(in);
+            if (fu != null) out.parts.add(fu);
+            Part wd = TheoryX.wide(in.wide);
+            if (wd != null) out.parts.add(wd);
+            else out.missing.add("breadth across 100 stocks");
+            Part mc = TheoryX.macro(in.fred, in.forecasts, in.now, out);
+            if (mc != null) out.parts.add(mc);
+            else out.missing.add("the economy's numbers");
+            if (in.forecasts == null || in.forecasts.isEmpty()) {
+                out.missing.add("report forecasts");
+            }
+            TheoryX.upcoming(in.forecasts, in.now, out);
+            TheoryX.earnings(in.earn, in.now, out);
+            if (in.earn == null) out.missing.add("earnings dates");
+            if (in.opt == null || !in.opt.ok) out.missing.add("options positioning");
         }
+        Part sn = TheoryX.season(in, out);
+        if (sn != null) out.parts.add(sn);
 
         double sum = 0, w = 0;
         for (Part p : out.parts) {
+            // weight starts as an optional scale (the tape counts less when shut).
+            p.weight = (p.weight > 0 ? p.weight : 1) * BASE[p.key] * MULT[p.key];
             sum += p.score * p.weight;
             w += p.weight;
         }
@@ -615,6 +680,10 @@ final class Theory {
         regime(in, out, trend.score, b == null ? 0 : b.score);
         dayType(out, tape, wait);
         playbook(in, out, tape, wait);
+        if (in.live && in.opt != null && has(in.spy, 1)) {
+            TheoryX.options(in.opt, tape != null && !Double.isNaN(tape.last) ? tape.last
+                    : last(in.spy), out);
+        }
         out.headline = out.label + " " + Rating.signed(out.score) + ". " + out.regime + ". "
                 + out.day + ".";
         out.ok = true;
@@ -835,6 +904,67 @@ final class Theory {
         o.tnx = upTo(in.tnx, t);
         o.dxy = upTo(in.dxy, t);
         return o;
+    }
+
+    /** What tuning found: new multipliers and a sentence per part. */
+    static final class Tuning {
+        double[] mult = new double[BASE.length];
+        final List<String> lines = new ArrayList<>();
+        int days;
+    }
+
+    /**
+     * Lets the track record set the weights. For each of the last days trading days every
+     * part is rebuilt from that day's data and lined up against the S&P's move over the next
+     * ahead days. A part that has pointed the right way (positive correlation) gets more
+     * say, one that has pointed the wrong way gets less, within a quarter to double its
+     * normal share. Parts that can't be rebuilt for the past stay as they are. A couple of
+     * hundred days is a small sample, so the change is held to half of what the numbers ask.
+     */
+    static Tuning tune(In in, int days, int ahead) {
+        Tuning t = new Tuning();
+        java.util.Arrays.fill(t.mult, 1);
+        MarketData.Series s = in.index[0];
+        if (!has(s, 260)) return t;
+        int n = s.values.length, from = Math.max(215, n - ahead - days);
+        int rows = Math.max(0, n - ahead - from);
+        double[][] x = new double[BASE.length][rows];
+        boolean[][] got = new boolean[BASE.length][rows];
+        double[] y = new double[rows];
+        for (int k = from; k < n - ahead; k++) {
+            Out o = read(asOf(in, k));
+            int r = k - from;
+            y[r] = (s.values[k + ahead] / s.values[k] - 1) * 100;
+            if (!o.ok) continue;
+            for (Part p : o.parts) {
+                x[p.key][r] = p.score;
+                got[p.key][r] = true;
+            }
+        }
+        t.days = rows;
+        for (int key = 0; key < BASE.length; key++) {
+            double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+            int c = 0;
+            for (int r = 0; r < rows; r++) {
+                if (!got[key][r]) continue;
+                c++;
+                sx += x[key][r];
+                sy += y[r];
+                sxx += x[key][r] * x[key][r];
+                syy += y[r] * y[r];
+                sxy += x[key][r] * y[r];
+            }
+            if (c < 100) continue;
+            double vx = sxx - sx * sx / c, vy = syy - sy * sy / c;
+            if (vx <= 1e-9 || vy <= 1e-9) continue;
+            double corr = (sxy - sx * sy / c) / Math.sqrt(vx * vy);
+            t.mult[key] = Math.max(0.25, Math.min(2, 1 + 0.5 * 4 * corr));
+            t.lines.add(f("%s: %s (link to what happened next %+.2f), weight x%.2f",
+                    K_NAME[key], corr >= 0.08 ? "has pointed the right way" : corr <= -0.08
+                            ? "has pointed the wrong way" : "no clear link", corr,
+                    t.mult[key]));
+        }
+        return t;
     }
 
     /**

@@ -545,6 +545,109 @@ final class MarketData {
         }
     }
 
+    /**
+     * Daily closes over three months for up to 20 tickers in one request (Yahoo's "spark"
+     * feed). One array per ticker, in the order asked; null where a ticker didn't come back.
+     */
+    static double[][] spark(String[] symbols) {
+        double[][] out = new double[symbols.length][];
+        if (netOff) return out;
+        try {
+            StringBuilder q = new StringBuilder();
+            for (int i = 0; i < symbols.length; i++) {
+                q.append(i == 0 ? "" : ",").append(URLEncoder.encode(symbols[i], "UTF-8"));
+            }
+            JSONObject root = new JSONObject(http(
+                    "https://query1.finance.yahoo.com/v8/finance/spark?symbols=" + q
+                            + "&range=3mo&interval=1d"));
+            for (int i = 0; i < symbols.length; i++) {
+                JSONArray close = null;
+                // Newer shape: {"AAPL": {"close": [...]}}
+                JSONObject one = root.optJSONObject(symbols[i]);
+                if (one != null) close = one.optJSONArray("close");
+                // Older shape: {"spark": {"result": [{"symbol", "response": [chart]}]}}
+                JSONObject spark = root.optJSONObject("spark");
+                JSONArray res = spark == null ? null : spark.optJSONArray("result");
+                for (int k = 0; close == null && res != null && k < res.length(); k++) {
+                    JSONObject r = res.getJSONObject(k);
+                    if (!symbols[i].equalsIgnoreCase(r.optString("symbol"))) continue;
+                    close = r.getJSONArray("response").getJSONObject(0)
+                            .getJSONObject("indicators").getJSONArray("quote")
+                            .getJSONObject(0).optJSONArray("close");
+                }
+                if (close == null) continue;
+                List<Double> v = new ArrayList<>();
+                for (int k = 0; k < close.length(); k++) {
+                    double x = close.optDouble(k, Double.NaN);
+                    if (!Double.isNaN(x)) v.add(x);
+                }
+                out[i] = new double[v.size()];
+                for (int k = 0; k < out[i].length; k++) out[i][k] = v.get(k);
+            }
+        } catch (Exception e) {
+            // Leave what didn't load as null.
+        }
+        return out;
+    }
+
+    /** When each ticker reports earnings next (epoch ms, 0 unknown), or null if it failed. */
+    static long[] earnings(String[] symbols) {
+        if (netOff) return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (!handshake(attempt > 0)) continue;
+            try {
+                StringBuilder q = new StringBuilder();
+                for (int i = 0; i < symbols.length; i++) {
+                    q.append(i == 0 ? "" : ",").append(symbols[i]);
+                }
+                String body = httpWith("https://query1.finance.yahoo.com/v7/finance/quote?symbols="
+                        + URLEncoder.encode(q.toString(), "UTF-8") + "&crumb="
+                        + URLEncoder.encode(yCrumb, "UTF-8"), yCookie);
+                JSONArray arr = new JSONObject(body).getJSONObject("quoteResponse")
+                        .getJSONArray("result");
+                long[] out = new long[symbols.length];
+                long now = System.currentTimeMillis();
+                for (int k = 0; k < arr.length(); k++) {
+                    JSONObject o = arr.getJSONObject(k);
+                    for (int i = 0; i < symbols.length; i++) {
+                        if (!symbols[i].equalsIgnoreCase(o.optString("symbol"))) continue;
+                        long t = o.optLong("earningsTimestamp", 0) * 1000L;
+                        long start = o.optLong("earningsTimestampStart", 0) * 1000L;
+                        // A date already gone means the next one is the "start" estimate.
+                        out[i] = t > now - 86400000L ? t : start;
+                    }
+                }
+                return out;
+            } catch (Exception e) {
+                // Most likely a stale crumb: get a new one and try once more.
+            }
+        }
+        return null;
+    }
+
+    /** Like http(), for one big file: reads up to max bytes. */
+    static String httpBig(String url, int max) throws Exception {
+        if (netOff) throw new Exception("internet is switched off in Settings");
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            con.setConnectTimeout(10000);
+            con.setReadTimeout(20000);
+            con.setRequestProperty("User-Agent", AGENT);
+            con.setRequestProperty("Accept", "application/json,*/*");
+            int code = con.getResponseCode();
+            if (code != 200) throw new Exception("HTTP " + code);
+            try (InputStream in = con.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 20);
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0 && out.size() < max) out.write(buf, 0, n);
+                return out.toString("UTF-8");
+            }
+        } finally {
+            con.disconnect();
+        }
+    }
+
     static String http(String url) throws Exception {
         if (netOff) throw new Exception("internet is switched off in Settings");
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();

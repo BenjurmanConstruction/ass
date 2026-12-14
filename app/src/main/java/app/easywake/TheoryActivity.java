@@ -166,6 +166,19 @@ public class TheoryActivity extends Activity {
             }
         }
 
+        if (Prefs.getString(this, "theoryW") != null
+                && !Prefs.getString(this, "theoryW").isEmpty()) {
+            parts.addView(Ui.text(this, "Weights are tuned from the track record.", 11,
+                    Ui.SUB), Ui.full(this, 10));
+        }
+        if (!out.missing.isEmpty()) {
+            StringBuilder miss = new StringBuilder("Didn't load this time, so left out: ");
+            for (int i = 0; i < out.missing.size(); i++) {
+                miss.append(i == 0 ? "" : ", ").append(out.missing.get(i));
+            }
+            parts.addView(Ui.text(this, miss + ".", 11, Ui.DANGER), Ui.full(this, 10));
+        }
+
         LinearLayout idx = card("WHERE EACH INDEX IS ON ITS DAILY CHART");
         for (String x : out.indexNotes) {
             idx.addView(Ui.text(this, x, 13, Ui.TEXT), Ui.full(this, 10));
@@ -216,6 +229,34 @@ public class TheoryActivity extends Activity {
                 }
             });
             body.addView(proof, Ui.full(this, 10));
+            Button tune = Ui.button(this, "Tune the weights from the track record", false);
+            tune.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    tune();
+                }
+            });
+            body.addView(tune, Ui.full(this, 10));
+            final boolean morn = Prefs.getInt(this, "theoryMorn", 1) == 1;
+            Button brief = Ui.button(this, "Morning brief notification: " + (morn ? "on"
+                    : "off"), false);
+            brief.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Prefs.putInt(TheoryActivity.this, "theoryMorn", morn ? 0 : 1);
+                    TheoryBrief.schedule(TheoryActivity.this);
+                    if (!morn && android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
+                            android.Manifest.permission.POST_NOTIFICATIONS)
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{
+                                android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+                    }
+                    rebuild();
+                }
+            });
+            body.addView(brief, Ui.full(this, 10));
+            body.addView(Ui.text(this, "The brief arrives 20 minutes before the stock market "
+                    + "opens on weekdays.", 11, Ui.SUB), Ui.full(this, 4));
         }
         body.addView(Ui.text(this, "Market Theory is a set of rules of thumb run on free, "
                 + "sometimes delayed prices. It describes what has usually worked in this "
@@ -251,12 +292,82 @@ public class TheoryActivity extends Activity {
                                         + "with what the S&P 500 did next. Today's tape and "
                                         + "the report reactions are left out because they "
                                         + "can't be rebuilt. 200 days is a small sample and "
-                                        + "the past doesn't promise the future.")
+                                        + "the past doesn't promise the future."
+                                        + (tuned() ? " The weights were tuned on these same "
+                                        + "days, so this record flatters the score." : ""))
                                 .setPositiveButton("Close", null).show();
                     }
                 });
             }
         }).start();
+    }
+
+    /** Lets the last 200 days decide how much each part counts. */
+    private void tune() {
+        final Theory.In in = TheoryData.inputs();
+        if (in == null) return;
+        note = "Lining each part up against the last 200 trading days...";
+        busy = true;
+        rebuild();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                // Tune from the normal weights, not from an earlier tuning.
+                final Theory.Tuning t = Theory.tune(in, 200, 5);
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        busy = false;
+                        note = "";
+                        if (isFinishing()) return;
+                        rebuild();
+                        if (t.lines.isEmpty()) {
+                            new AlertDialog.Builder(TheoryActivity.this)
+                                    .setTitle("Not enough history to tune")
+                                    .setPositiveButton("Close", null).show();
+                            return;
+                        }
+                        StringBuilder sb = new StringBuilder();
+                        for (String x : t.lines) sb.append(x).append("\n\n");
+                        sb.append("Each part was rebuilt for " + t.days + " past days and "
+                                + "compared with the S&P's next 5 days. Parts that pointed "
+                                + "the right way get more say, the others less, between a "
+                                + "quarter and double. The tape, futures, 100-stock breadth, "
+                                + "report reactions and the economy can't be rebuilt for the "
+                                + "past, so they keep their normal weight. This is a small "
+                                + "sample: what worked lately can stop working.");
+                        new AlertDialog.Builder(TheoryActivity.this)
+                                .setTitle("Tuned weights")
+                                .setMessage(sb.toString())
+                                .setPositiveButton("Use these", new android.content
+                                        .DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(android.content.DialogInterface d,
+                                                        int which) {
+                                        Prefs.putString(TheoryActivity.this, "theoryW",
+                                                Theory.tuningText(t.mult));
+                                        load(0);
+                                    }
+                                })
+                                .setNeutralButton("Back to normal", new android.content
+                                        .DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(android.content.DialogInterface d,
+                                                        int which) {
+                                        Prefs.putString(TheoryActivity.this, "theoryW", "");
+                                        load(0);
+                                    }
+                                })
+                                .setNegativeButton("Cancel", null).show();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private boolean tuned() {
+        String w = Prefs.getString(this, "theoryW");
+        return w != null && !w.isEmpty();
     }
 
     private static String words(String s) {

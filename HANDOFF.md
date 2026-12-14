@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v64**.
+- Latest release: **v65**.
 
 ## Standing rules
 
@@ -662,6 +662,36 @@ and the kind of day, and how that kind of day is usually traded.
   (`Theory.asOf`) and compares it with the S&P's next 1 and 5 days.
 - Front page: a Market Theory card under the weather and index strip (same `marketHome`
   switch). Shows the saved reading at once, refreshes if older than 10 minutes.
+
+## v65: Market Theory's extra inputs
+
+`TheoryX.java` (pure, `tools/theory-check/TTheoryX.java`, 43 checks) plus downloads in
+`TheoryData` / `MarketData`. **None of the new downloads could be run from the build machine
+(no route to these hosts), so each one fails quietly and the screen lists what didn't load
+("Didn't load this time, so left out: ..."). If the owner reports one always missing, the
+URL or the parsing is the first suspect.**
+- Overnight futures: `ES=F`, `NQ=F` 5-minute bars, move since the 3:55 PM New York bar.
+- Calendar habits: this weekday's record over the last 52, options-expiration week (third
+  Friday; triple witching in Mar/Jun/Sep/Dec), turn of the month.
+- Breadth across 100 big stocks (`TheoryX.WIDE`): Yahoo `v8/finance/spark`, 20 tickers a
+  request, both known response shapes parsed (`MarketData.spark`). Refetched every 15 min.
+- SPY options: Cboe's public delayed chain `cdn.cboe.com/api/global/delayed_quotes/options/
+  SPY.json`, scanned as text (`TheoryX.parseChain`), capped at 12 MB. Put/call volume and the
+  biggest call strike above / put strike below for expirations within a week. Shown as lines
+  to watch and cautions; deliberately not scored. Every 30 min.
+- The economy's numbers: FRED keyless CSVs (`TheoryX.FRED`): CPI, core CPI, core PCE, PPI,
+  payrolls, unemployment, GDP. Forecasts: ForexFactory's free weekly feed
+  `nfs.faireconomy.media/ff_calendar_thisweek.json` (forecast and previous only, no actuals).
+  Beat/miss is FRED's number against that forecast, only once FRED holds last month. Every
+  4 hours.
+- Earnings dates for the seven biggest stocks: Yahoo v7 quote `earningsTimestamp` through
+  the existing cookie-and-crumb handshake (`MarketData.earnings`).
+- Weights: `Theory.BASE` by part key (`K_*`), multipliers `Theory.MULT` from pref `theoryW`.
+  "Tune the weights" (`Theory.tune`): correlation of each rebuildable part with the S&P's
+  next 5 days over 200 days, multiplier 1 + 2 x correlation, held to 0.25-2.
+- Morning brief (`TheoryBrief`, `TheoryReceiver`, `TheoryJob`): alarm at 9:10 AM New York on
+  weekdays starts a network job that reads the market and notifies. Pref `theoryMorn`
+  (default on), switch at the bottom of the Market Theory screen.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

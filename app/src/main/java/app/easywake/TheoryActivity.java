@@ -105,6 +105,35 @@ public class TheoryActivity extends Activity {
         return c;
     }
 
+    /** A wrapping row of tappable tickers with their one-month change. */
+    private void tickers(LinearLayout into, String title, int[] idx, double[] pct, int color) {
+        if (idx.length == 0) return;
+        into.addView(Ui.text(this, title, 12, Ui.SUB), Ui.full(this, 10));
+        LinearLayout row = null;
+        int shown = 0;
+        for (int i = 0; i < idx.length; i++) {
+            if (idx[i] < 0 || idx[i] >= Sp500.ALL.length) continue;
+            if (shown++ % 4 == 0) {
+                row = new LinearLayout(this);
+                into.addView(row, Ui.full(this, 4));
+            }
+            final String sym = Sp500.ALL[idx[i]];
+            TextView t = Ui.text(this, sym + String.format(Locale.US, "\n%+.0f%%", pct[i]), 14,
+                    color);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    startActivity(new android.content.Intent(TheoryActivity.this,
+                            ChartActivity.class).putExtra("symbol", sym)
+                            .putExtra("name", sym));
+                }
+            });
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+    }
+
     private void bullets(LinearLayout into, List<String> lines, String mark) {
         for (String x : lines) {
             into.addView(Ui.text(this, mark + "  " + x, 14, Ui.TEXT), Ui.full(this, 8));
@@ -182,6 +211,15 @@ public class TheoryActivity extends Activity {
         LinearLayout idx = card("WHERE EACH INDEX IS ON ITS DAILY CHART");
         for (String x : out.indexNotes) {
             idx.addView(Ui.text(this, x, 13, Ui.TEXT), Ui.full(this, 10));
+        }
+
+        if (out.leadIdx.length > 0 || out.lagIdx.length > 0) {
+            LinearLayout ll = card("LEADERS AND LAGGARDS IN THE S&P 500");
+            ll.addView(Ui.text(this, out.highs + " stocks are at a three-month high, "
+                    + out.lows + " at a three-month low. Tap one for its chart.", 13,
+                    Ui.SUB), Ui.full(this, 6));
+            tickers(ll, "Strongest at highs", out.leadIdx, out.leadPct, MarketData.UP);
+            tickers(ll, "Weakest at lows", out.lagIdx, out.lagPct, MarketData.DOWN);
         }
 
         if (!out.news.isEmpty()) {

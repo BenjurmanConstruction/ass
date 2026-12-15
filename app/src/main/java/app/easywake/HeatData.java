@@ -76,6 +76,37 @@ final class HeatData {
         return closes;
     }
 
+    private static volatile double[][] session;
+    private static volatile long sessionAt;
+
+    /**
+     * Today's 5-minute closes for every ticker (null where it didn't load), kept 5 minutes.
+     * 26 requests; used only while the stock market is open. Call off the main thread.
+     */
+    static synchronized double[][] session() {
+        long now = System.currentTimeMillis();
+        if (session != null && now - sessionAt < 5 * 60000L) return session;
+        final String[] all = Sp500.ALL;
+        final double[][] fresh = new double[all.length][];
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        for (int from = 0; from < all.length; from += 20) {
+            final int start = from;
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    String[] part = java.util.Arrays.copyOfRange(all, start,
+                            Math.min(all.length, start + 20));
+                    double[][] got = MarketData.spark(part, "1d", "5m");
+                    System.arraycopy(got, 0, fresh, start, got.length);
+                }
+            });
+        }
+        finish(pool, 60);
+        session = fresh;
+        sessionAt = now;
+        return fresh;
+    }
+
     private static void finish(ExecutorService pool, int seconds) {
         pool.shutdown();
         try {

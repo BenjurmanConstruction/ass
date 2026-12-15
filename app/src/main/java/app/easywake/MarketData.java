@@ -550,6 +550,11 @@ final class MarketData {
      * feed). One array per ticker, in the order asked; null where a ticker didn't come back.
      */
     static double[][] spark(String[] symbols) {
+        return spark(symbols, "3mo", "1d");
+    }
+
+    /** The same feed for any span: "1d" with "5m" gives the latest session's 5-minute closes. */
+    static double[][] spark(String[] symbols, String range, String interval) {
         double[][] out = new double[symbols.length][];
         if (netOff) return out;
         try {
@@ -559,7 +564,7 @@ final class MarketData {
             }
             JSONObject root = new JSONObject(http(
                     "https://query1.finance.yahoo.com/v8/finance/spark?symbols=" + q
-                            + "&range=3mo&interval=1d"));
+                            + "&range=" + range + "&interval=" + interval));
             for (int i = 0; i < symbols.length; i++) {
                 JSONArray close = null;
                 // Newer shape: {"AAPL": {"close": [...]}}

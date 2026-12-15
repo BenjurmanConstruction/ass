@@ -41,6 +41,16 @@ final class Theory {
         java.util.List<TheoryX.Fc> forecasts;
         /** When each of MEGA reports earnings next (epoch ms, 0 unknown). */
         long[] earn;
+        /** Daily bars: crude oil, gold, copper, Bitcoin, and TheoryX.GLOBAL's indexes. */
+        MarketData.Series oil, gold, copper, btc;
+        MarketData.Series[] global;
+        /** FRED: 10-year minus 2-year, junk-bond spread, effective fed funds rate. */
+        TheoryX.Fred curve, junk, fedRate;
+        /** The fed funds future for the month after the next meeting, and that meeting. */
+        MarketData.Series fedFut;
+        long fedMeet;
+        /** Today's 5-minute closes for each S&P 500 stock (only while the market is open). */
+        double[][] intra;
         long now;
         /** False when replaying the past: the calendar and today's tape are left out. */
         boolean live = true;
@@ -48,15 +58,19 @@ final class Theory {
 
     // Which part is which, for the weights.
     static final int K_TREND = 0, K_BREADTH = 1, K_FEAR = 2, K_APPETITE = 3, K_RATES = 4,
-            K_TAPE = 5, K_NEWS = 6, K_FUTURES = 7, K_SEASON = 8, K_WIDE = 9, K_MACRO = 10;
+            K_TAPE = 5, K_NEWS = 6, K_FUTURES = 7, K_SEASON = 8, K_WIDE = 9, K_MACRO = 10,
+            K_ROTATION = 11, K_CREDIT = 12, K_CROSS = 13, K_GLOBAL = 14, K_INTRA = 15,
+            K_FED = 16;
     static final String[] K_NAME = {"Trend of the indexes", "Sector breadth", "Fear (the VIX)",
             "Risk appetite", "Rates and the dollar", "Today's tape", "Reaction to reports",
             "Overnight futures", "Calendar habits", "Breadth across the S&P 500",
-            "The economy's numbers"};
+            "The economy's numbers", "Sector rotation", "Bonds and credit",
+            "Oil, metals and Bitcoin", "Overseas markets", "Breadth right now",
+            "Fed expectations"};
     /** Each part's normal share of the score. */
-    static final double[] BASE = {30, 14, 20, 15, 5, 10, 5, 8, 3, 12, 6};
+    static final double[] BASE = {30, 14, 20, 15, 5, 10, 5, 8, 3, 12, 6, 6, 6, 5, 5, 8, 3};
     /** Multipliers on BASE: 1 is normal. Set from saved tuning with setTuning(). */
-    static final double[] MULT = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    static final double[] MULT = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 
     static void setTuning(String raw) {
         java.util.Arrays.fill(MULT, 1);
@@ -101,6 +115,11 @@ final class Theory {
         String leaders = "", laggards = "";
         /** True in the week of monthly options expiration. */
         boolean opex;
+        /** S&P stocks at three-month highs and lows: counts, and the strongest / weakest
+         * eight as indexes into Sp500.ALL with their one-month change. */
+        int highs, lows;
+        int[] leadIdx = new int[0], lagIdx = new int[0];
+        double[] leadPct = new double[0], lagPct = new double[0];
         /** Which outside sources didn't load, in plain words. */
         final List<String> missing = new ArrayList<>();
     }
@@ -664,9 +683,25 @@ final class Theory {
             TheoryX.earnings(in.earn, in.now, out);
             if (in.earn == null) out.missing.add("earnings dates");
             if (in.opt == null || !in.opt.ok) out.missing.add("options positioning");
+            Part cr = TheoryX.credit(in.curve, in.junk);
+            if (cr != null) out.parts.add(cr);
+            else out.missing.add("bonds and credit");
+            Part gl = TheoryX.overseas(in);
+            if (gl != null) out.parts.add(gl);
+            Part ib = TheoryX.intraBreadth(in.intra);
+            if (ib != null) out.parts.add(ib);
+            Part fd = TheoryX.fed(in.fedFut, in.fedRate, in.fedMeet, in.now, out);
+            if (fd != null) out.parts.add(fd);
+            else out.missing.add("Fed expectations");
+            TheoryX.leaders(in.wide, out);
         }
         Part sn = TheoryX.season(in, out);
         if (sn != null) out.parts.add(sn);
+        Part ro = TheoryX.rotation(in);
+        if (ro != null) out.parts.add(ro);
+        Part cx = TheoryX.cross(in);
+        if (cx != null) out.parts.add(cx);
+        else if (in.live) out.missing.add("oil, metals and Bitcoin");
 
         double sum = 0, w = 0;
         for (Part p : out.parts) {
@@ -903,6 +938,10 @@ final class Theory {
         o.lqd = upTo(in.lqd, t);
         o.tnx = upTo(in.tnx, t);
         o.dxy = upTo(in.dxy, t);
+        o.oil = upTo(in.oil, t);
+        o.gold = upTo(in.gold, t);
+        o.copper = upTo(in.copper, t);
+        o.btc = upTo(in.btc, t);
         return o;
     }
 

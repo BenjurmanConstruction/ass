@@ -643,4 +643,339 @@ final class TheoryX {
             }
         }
     }
+
+    // ------------------------------------------------------------------ sector rotation
+
+    /** Sectors that do well when investors are confident, by index into Theory.SECTOR. */
+    private static final boolean[] OFFENSE = {true, true, true, true, true, true, true, false,
+            false, false, false};
+
+    private static double pct(MarketData.Series s, int n) {
+        double[] c = s.values;
+        return (c[c.length - 1] / c[c.length - 1 - n] - 1) * 100;
+    }
+
+    /**
+     * Which sectors are gaining and losing ground against the S&P over one month and three,
+     * and what kind of market that points to. A sector ahead on both is leading; ahead over
+     * three months but behind over one is fading; behind over three but ahead over one is
+     * improving.
+     */
+    static Theory.Part rotation(Theory.In in) {
+        if (in.spy == null || !in.spy.ok() || in.spy.values.length < 70) return null;
+        double spy1 = pct(in.spy, 21), spy3 = pct(in.spy, 63);
+        StringBuilder lead = new StringBuilder(), fade = new StringBuilder(),
+                better = new StringBuilder(), lag = new StringBuilder();
+        double off = 0, def = 0;
+        int offN = 0, defN = 0, leadOff = 0, leadDef = 0, n = 0;
+        for (int i = 0; i < in.sector.length && i < OFFENSE.length; i++) {
+            MarketData.Series s = in.sector[i];
+            if (s == null || !s.ok() || s.values.length < 70) continue;
+            n++;
+            double r1 = pct(s, 21) - spy1, r3 = pct(s, 63) - spy3;
+            StringBuilder to = r3 >= 0 ? (r1 >= 0 ? lead : fade) : (r1 >= 0 ? better : lag);
+            to.append(to.length() == 0 ? "" : ", ").append(Theory.SECTOR_NAME[i]);
+            if (OFFENSE[i]) {
+                off += r1;
+                offN++;
+                if (r3 >= 0 && r1 >= 0) leadOff++;
+            } else {
+                def += r1;
+                defN++;
+                if (r3 >= 0 && r1 >= 0) leadDef++;
+            }
+        }
+        if (n < 8 || offN == 0 || defN == 0) return null;
+        Theory.Part p = new Theory.Part();
+        p.key = Theory.K_ROTATION;
+        p.name = "Sector rotation";
+        double gap = off / offN - def / defN;
+        p.score = (int) Math.round(clamp(gap / 4) * 100);
+        if (lead.length() > 0) p.lines.add("Leading: " + lead);
+        if (better.length() > 0) p.lines.add("Improving: " + better);
+        if (fade.length() > 0) p.lines.add("Fading: " + fade);
+        if (lag.length() > 0) p.lines.add("Lagging: " + lag);
+        boolean energy = lead.indexOf("Energy") >= 0 && lead.indexOf("Materials") >= 0;
+        p.lines.add(gap >= 1.5 ? "Money is rotating toward offense (growth and economy-"
+                + "sensitive sectors): the confident, risk-on pattern"
+                : gap <= -1.5 ? "Money is rotating toward defense (staples, utilities, health "
+                + "care, real estate): the cautious, late-stage pattern"
+                : leadDef > leadOff ? "Defensive sectors hold more of the lead: investors "
+                + "are hedging their bets" : "No strong rotation between offense and defense");
+        if (energy) p.lines.add("Energy and materials are both leading: the inflation trade");
+        return p;
+    }
+
+    // ------------------------------------------------------------------ leaders and laggards
+
+    /**
+     * Stocks at their three-month high (leaders) and three-month low (laggards), strongest
+     * first by one-month change. Fills out.leadIdx / out.lagIdx with indexes into the list
+     * the closes came in (Sp500.ALL), eight of each at most.
+     */
+    static void leaders(double[][] closes, Theory.Out out) {
+        if (closes == null) return;
+        List<double[]> hi = new ArrayList<>(), lo = new ArrayList<>();
+        for (int i = 0; i < closes.length; i++) {
+            double[] c = closes[i];
+            if (c == null || c.length < 40) continue;
+            int k = c.length;
+            double last = c[k - 1], max = -Double.MAX_VALUE, min = Double.MAX_VALUE;
+            for (double v : c) {
+                max = Math.max(max, v);
+                min = Math.min(min, v);
+            }
+            double month = (last / c[Math.max(0, k - 22)] - 1) * 100;
+            if (last >= max) hi.add(new double[]{i, month});
+            if (last <= min) lo.add(new double[]{i, month});
+        }
+        java.util.Comparator<double[]> down = new java.util.Comparator<double[]>() {
+            @Override
+            public int compare(double[] a, double[] b) {
+                return Double.compare(b[1], a[1]);
+            }
+        };
+        java.util.Collections.sort(hi, down);
+        java.util.Collections.sort(lo, down);
+        java.util.Collections.reverse(lo);
+        out.highs = hi.size();
+        out.lows = lo.size();
+        out.leadIdx = new int[Math.min(8, hi.size())];
+        out.leadPct = new double[out.leadIdx.length];
+        for (int i = 0; i < out.leadIdx.length; i++) {
+            out.leadIdx[i] = (int) hi.get(i)[0];
+            out.leadPct[i] = hi.get(i)[1];
+        }
+        out.lagIdx = new int[Math.min(8, lo.size())];
+        out.lagPct = new double[out.lagIdx.length];
+        for (int i = 0; i < out.lagIdx.length; i++) {
+            out.lagIdx[i] = (int) lo.get(i)[0];
+            out.lagPct[i] = lo.get(i)[1];
+        }
+    }
+
+    // ------------------------------------------------------------------ bonds and credit
+
+    /**
+     * The yield curve (10-year minus 2-year, FRED T10Y2Y) and the extra yield junk bonds pay
+     * over Treasuries (FRED BAMLH0A0HYM2), both in percentage points. A flat or upside-down
+     * curve and wide or widening junk spreads are the bond market's warning lights.
+     */
+    static Theory.Part credit(Fred curve, Fred junk) {
+        Theory.Part p = new Theory.Part();
+        p.key = Theory.K_CREDIT;
+        p.name = "Bonds and credit";
+        double sum = 0;
+        int k = 0;
+        if (curve != null && curve.ok(25)) {
+            int n = curve.v.length;
+            double now = curve.v[n - 1], before = curve.v[n - 21];
+            sum += now < 0 ? -40 : now < 0.3 ? -10 : now < 1.5 ? 20 : 10;
+            k++;
+            p.lines.add(f("Yield curve: the 10-year pays %.2f points %s than the 2-year (%s "
+                            + "a month ago). %s", Math.abs(now), now >= 0 ? "more" : "less",
+                    f("%+.2f", before), now < 0 ? "Upside down: the bond market expects a "
+                            + "slowdown" : now < 0.3 ? "Nearly flat: bonds are wary"
+                            : "A normal upward slope"));
+        }
+        if (junk != null && junk.ok(25)) {
+            int n = junk.v.length;
+            double now = junk.v[n - 1], ch = now - junk.v[n - 21];
+            sum += Theory.lerp(now, 3, 50, 4, 20, 5, -20, 7, -80, 9, -100);
+            sum += clamp(-ch / 0.75) * 60;
+            k += 2;
+            p.lines.add(f("Junk bonds pay %.2f points over Treasuries, %s over the month. %s",
+                    now, Math.abs(ch) < 0.1 ? "steady" : f("%s %.2f", ch > 0 ? "up" : "down",
+                            Math.abs(ch)), now >= 5 ? "Lenders are demanding a lot to take "
+                            + "risk: credit stress" : ch >= 0.5 ? "Widening fast: stress is "
+                            + "building" : now < 3.5 ? "Tight: lenders are relaxed"
+                            : "Nothing alarming"));
+        }
+        if (k == 0) return null;
+        p.score = (int) Math.round(Math.max(-100, Math.min(100, sum / k)));
+        return p;
+    }
+
+    // ------------------------------------------------------------------ oil, metals, Bitcoin
+
+    /**
+     * Other markets that often move before stocks: copper against gold (growth against
+     * fear), Bitcoin (pure risk appetite) and oil (a spike is an inflation shock, a collapse
+     * is a demand scare). All over the last month of daily closes.
+     */
+    static Theory.Part cross(Theory.In in) {
+        Theory.Part p = new Theory.Part();
+        p.key = Theory.K_CROSS;
+        p.name = "Oil, metals and Bitcoin";
+        double sum = 0;
+        int k = 0;
+        boolean cu = in.copper != null && in.copper.ok() && in.copper.values.length >= 22;
+        boolean au = in.gold != null && in.gold.ok() && in.gold.values.length >= 22;
+        if (cu && au) {
+            double rel = pct(in.copper, 21) - pct(in.gold, 21);
+            sum += clamp(rel / 6) * 100;
+            k++;
+            p.lines.add(f("Copper %+.1f%%, gold %+.1f%% this month: %s", pct(in.copper, 21),
+                    pct(in.gold, 21), rel >= 3 ? "copper is winning, a vote for growth"
+                            : rel <= -3 ? "gold is winning, a vote for caution" : "no clear vote"));
+        }
+        if (in.btc != null && in.btc.ok() && in.btc.values.length >= 22) {
+            double ch = pct(in.btc, 21);
+            sum += clamp(ch / 20) * 100;
+            k++;
+            p.lines.add(f("Bitcoin %+.1f%% this month: %s", ch, ch >= 10 ? "speculators are "
+                    + "confident" : ch <= -10 ? "speculators are pulling back" : "quiet"));
+        }
+        if (in.oil != null && in.oil.ok() && in.oil.values.length >= 22) {
+            double ch = pct(in.oil, 21);
+            sum += Math.abs(ch) >= 12 ? -clamp((Math.abs(ch) - 12) / 12) * 100 : 10;
+            k++;
+            p.lines.add(f("Oil %+.1f%% this month: %s", ch, ch >= 12 ? "a spike, which feeds "
+                    + "inflation and squeezes spending" : ch <= -12 ? "a slide this fast "
+                    + "usually means demand worries" : "no shock either way"));
+        }
+        if (k == 0) return null;
+        p.score = (int) Math.round(Math.max(-100, Math.min(100, sum / k)));
+        return p;
+    }
+
+    // ------------------------------------------------------------------ overseas
+
+    static final String[] GLOBAL = {"^N225", "^HSI", "^GDAXI", "^FTSE"};
+    static final String[] GLOBAL_NAME = {"Japan", "Hong Kong", "Germany", "Britain"};
+
+    /**
+     * How Asia and Europe traded in their latest sessions. Counts only sessions from the
+     * last 22 hours, so on a US afternoon it is already old news and is weighted down.
+     */
+    static Theory.Part overseas(Theory.In in) {
+        if (in.global == null) return null;
+        StringBuilder sb = new StringBuilder();
+        double sum = 0;
+        int k = 0;
+        for (int i = 0; i < in.global.length && i < GLOBAL_NAME.length; i++) {
+            MarketData.Series s = in.global[i];
+            if (s == null || !s.ok() || s.values.length < 3) continue;
+            int n = s.values.length;
+            if (in.now - s.times[n - 1] > 22 * 3600000L || in.now < s.times[n - 1]) continue;
+            double ch = (s.values[n - 1] / s.values[n - 2] - 1) * 100;
+            sum += ch;
+            k++;
+            sb.append(k > 1 ? ", " : "").append(GLOBAL_NAME[i]).append(f(" %+.1f%%", ch));
+        }
+        if (k == 0) return null;
+        Theory.Part p = new Theory.Part();
+        p.key = Theory.K_GLOBAL;
+        p.name = "Overseas markets";
+        double avg = sum / k;
+        p.score = (int) Math.round(clamp(avg / 1.2) * 100);
+        // Before the US open it leads; once New York is trading it has mostly been absorbed.
+        int m = minute(in.now);
+        p.weight = weekday(in.now) && m < 600 ? 1 : 0.4;
+        p.lines.add(sb.toString());
+        p.lines.add(Math.abs(avg) < 0.3 ? "A quiet lead-in from overseas" : avg > 0
+                ? "A positive lead-in from overseas" : "A negative lead-in from overseas");
+        return p;
+    }
+
+    // ------------------------------------------------------------------ intraday breadth
+
+    /**
+     * Across the S&P 500 right now: how many stocks are up from today's open, and how many
+     * sit above their own average price of the day (the plain average of today's 5-minute
+     * closes; the free feed carries no volume here, so it isn't true VWAP). Tells an index
+     * move carried by a few giants from one the whole market is making.
+     * sess: today's 5-minute closes per stock.
+     */
+    static Theory.Part intraBreadth(double[][] sess) {
+        if (sess == null) return null;
+        int n = 0, up = 0, over = 0;
+        for (double[] c : sess) {
+            if (c == null || c.length < 4) continue;
+            double sum = 0;
+            for (double v : c) sum += v;
+            double last = c[c.length - 1];
+            n++;
+            if (last > c[0]) up++;
+            if (last > sum / c.length) over++;
+        }
+        if (n < 150) return null;
+        Theory.Part p = new Theory.Part();
+        p.key = Theory.K_INTRA;
+        p.name = "Breadth right now";
+        double a = 100.0 * up / n, b = 100.0 * over / n;
+        p.score = (int) Math.round((a * 2 - 100) * 0.5 + (b * 2 - 100) * 0.5);
+        p.lines.add(f("%.0f%% of %d S&P stocks are up from today's open, %.0f%% are above "
+                + "their average price of the day", a, n, b));
+        p.lines.add(a >= 70 ? "Nearly everything is being bought: a real, broad move"
+                : a <= 30 ? "Nearly everything is being sold: a real, broad move"
+                : "Mixed under the surface: an index move today leans on a few big names");
+        return p;
+    }
+
+    // ------------------------------------------------------------------ Fed expectations
+
+    /** The next Fed decision after now from the app's calendar (epoch ms), or 0. */
+    static long nextFed(long now) {
+        long best = 0;
+        for (Econ.Ev e : Econ.all()) {
+            if (e.type != Econ.FED) continue;
+            long at = Econ.at(e);
+            if (at > now && (best == 0 || at < best)) best = at;
+        }
+        return best;
+    }
+
+    /**
+     * The Yahoo ticker of the 30-day fed funds future for the month after the next meeting,
+     * like ZQF27.CBT. That month's average rate is all post-meeting, so 100 minus its price
+     * is what the market expects the rate to be once the meeting is done.
+     */
+    static String fedContract(long meeting) {
+        Calendar c = ny(meeting);
+        c.set(Calendar.DAY_OF_MONTH, 1);
+        c.add(Calendar.MONTH, 1);
+        String codes = "FGHJKMNQUVXZ";
+        return "ZQ" + codes.charAt(c.get(Calendar.MONTH)) + f("%02d", c.get(Calendar.YEAR) % 100)
+                + ".CBT";
+    }
+
+    /**
+     * What rate futures expect from the next Fed meeting. fut: daily closes of fedContract;
+     * rate: the effective fed funds rate now (FRED DFF). A rough reading: it assumes the
+     * move, if any, is a quarter point.
+     */
+    static Theory.Part fed(MarketData.Series fut, Fred rate, long meeting, long now,
+                           Theory.Out out) {
+        if (fut == null || !fut.ok() || fut.values.length < 2 || rate == null || !rate.ok(1)
+                || meeting <= 0) return null;
+        int n = fut.values.length;
+        double eff = rate.v[rate.v.length - 1];
+        double implied = 100 - fut.values[n - 1];
+        double move = implied - eff;
+        double before = 100 - fut.values[Math.max(0, n - 6)] - eff;
+        if (Math.abs(move) > 1.5) return null;
+        Theory.Part p = new Theory.Part();
+        p.key = Theory.K_FED;
+        p.name = "What the Fed is expected to do";
+        double odds = Math.min(100, Math.abs(move) / 0.25 * 100);
+        String when = Econ.dayLong(Econ.ymd(ny(meeting)));
+        String what = Math.abs(move) < 0.04 ? "no change"
+                : f("about a %.0f%% chance of a quarter-point %s", odds, move < 0 ? "cut" : "rise");
+        p.lines.add("Rate futures price in " + what + " at the " + when + " meeting (rate now "
+                + f("%.2f%%", eff) + ", expected after " + f("%.2f%%", implied) + ")");
+        double shift = move - before;
+        if (Math.abs(shift) >= 0.03) {
+            p.lines.add("Over the past week the market has moved toward " + (shift < 0
+                    ? "lower rates, which stocks usually like" : "higher rates, which leans "
+                    + "on stocks"));
+        }
+        p.score = (int) Math.round(clamp(-shift / 0.1) * 70);
+        if (meeting - now < 2 * 86400000L) {
+            out.careful.add("The Fed decides " + (Econ.ymd(ny(meeting)) == Theory.ymd(now)
+                    ? "today" : when) + ". Futures expect " + what + ". A surprise either "
+                    + "way moves everything at once.");
+        }
+        return p;
+    }
 }

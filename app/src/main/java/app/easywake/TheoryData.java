@@ -22,6 +22,7 @@ final class TheoryData {
     private static TheoryX.Fred[] fred;
     private static java.util.List<TheoryX.Fc> forecasts;
     private static long[] earn;
+    private static TheoryX.Fred curve, junk, fedRate;
 
     private TheoryData() {
     }
@@ -107,6 +108,48 @@ final class TheoryData {
             }
         });
         final long now = in.now;
+        // Oil, gold, copper, Bitcoin, and the overseas indexes.
+        String[] more = {"CL=F", "GC=F", "HG=F", "BTC-USD"};
+        for (int i = 0; i < more.length; i++) {
+            final int k = i;
+            daily(pool, more[i], new Put() {
+                @Override
+                public void put(MarketData.Series s) {
+                    if (k == 0) in.oil = s;
+                    else if (k == 1) in.gold = s;
+                    else if (k == 2) in.copper = s;
+                    else in.btc = s;
+                }
+            });
+        }
+        in.global = new MarketData.Series[TheoryX.GLOBAL.length];
+        for (int i = 0; i < TheoryX.GLOBAL.length; i++) {
+            final int k = i;
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    in.global[k] = MarketData.fetchInterval(TheoryX.GLOBAL[k], "1d", "1mo");
+                }
+            });
+        }
+        // The fed funds future for the month after the next meeting.
+        in.fedMeet = TheoryX.nextFed(now);
+        if (in.fedMeet > 0) {
+            final String contract = TheoryX.fedContract(in.fedMeet);
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    in.fedFut = MarketData.fetchInterval(contract, "1d", "1mo");
+                }
+            });
+        }
+        // Breadth right now: only worth 26 requests while New York is trading.
+        java.util.Calendar ny = java.util.Calendar.getInstance(
+                java.util.TimeZone.getTimeZone("America/New_York"));
+        int nyMin = ny.get(java.util.Calendar.HOUR_OF_DAY) * 60 + ny.get(java.util.Calendar.MINUTE);
+        int dow = ny.get(java.util.Calendar.DAY_OF_WEEK);
+        final boolean open = dow != java.util.Calendar.SATURDAY
+                && dow != java.util.Calendar.SUNDAY && nyMin >= 590 && nyMin < 965;
         // The SPY options chain (a few megabytes), every 30 minutes.
         if (chain == null || now - optAt > 30 * 60000L) {
             optAt = now;
@@ -163,6 +206,31 @@ final class TheoryData {
                     earn = MarketData.earnings(Theory.MEGA);
                 }
             });
+            // The yield curve, junk-bond spread and fed funds rate (daily series).
+            final String[] ids = {"T10Y2Y", "BAMLH0A0HYM2", "DFF"};
+            java.util.Calendar c2 = java.util.Calendar.getInstance();
+            c2.add(java.util.Calendar.MONTH, -4);
+            final String from = new java.text.SimpleDateFormat("yyyy-MM-dd",
+                    java.util.Locale.US).format(c2.getTime());
+            for (int i = 0; i < ids.length; i++) {
+                final int k = i;
+                pool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        TheoryX.Fred f = null;
+                        try {
+                            f = TheoryX.parseFred(ids[k], MarketData.http(
+                                    "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
+                                            + ids[k] + "&cosd=" + from));
+                        } catch (Exception e) {
+                            // Left out.
+                        }
+                        if (k == 0) curve = f;
+                        else if (k == 1) junk = f;
+                        else fedRate = f;
+                    }
+                });
+            }
         }
         pool.shutdown();
         try {
@@ -174,6 +242,10 @@ final class TheoryData {
         // Breadth across the whole S&P 500 (shared with the heat map), every 15 minutes.
         in.wide = HeatData.closes(15 * 60000L, false, null);
         in.fred = fred;
+        in.curve = curve;
+        in.junk = junk;
+        in.fedRate = fedRate;
+        if (open && !MarketData.netOff) in.intra = HeatData.session();
         in.forecasts = forecasts;
         in.earn = earn;
         boolean any = false;

@@ -19,6 +19,18 @@ public class TTheoryX {
         return Math.abs(a - b) < 1e-6;
     }
 
+    /** A FRED series of n values starting at v and stepping by step. */
+    static TheoryX.Fred series(double v, double step, int n) {
+        TheoryX.Fred f = new TheoryX.Fred();
+        f.v = new double[n];
+        f.ym = new int[n];
+        for (int i = 0; i < n; i++) {
+            f.v[i] = v + step * i;
+            f.ym[i] = 202612;
+        }
+        return f;
+    }
+
     static MarketData.Series bars(long start, int count, double from, double step) {
         MarketData.Series s = new MarketData.Series();
         s.values = new double[count]; s.open = new double[count]; s.hi = new double[count];
@@ -190,11 +202,21 @@ public class TTheoryX {
         all.forecasts = fcs;
         all.opt = opt;
         all.earn = earn;
+        all.curve = series(0.6, 0, 40);
+        all.junk = series(3.1, 0, 40);
+        all.fedRate = series(3.63, 0, 5);
+        all.fedFut = TTheory.daily(8, 96.40, 0.0, 10, 0);
+        all.fedMeet = TTheory.at(2027, 1, 27, 14, 0);
+        all.oil = TTheory.daily(4, 70, 0.1, 60, 0.02);
+        all.gold = TTheory.daily(2, 2000, 2, 60, 0.05);
+        all.copper = TTheory.daily(1, 4, 0.005, 60, 0.05);
+        all.btc = TTheory.daily(3, 60000, 100, 60, 0.1);
         Theory.Out full = Theory.read(all);
         StringBuilder keys = new StringBuilder();
         for (Theory.Part p : full.parts) keys.append(p.key).append(' ');
         System.out.println("      full: " + full.headline + " parts " + keys + " missing "
                 + full.missing);
+        check("rotation joins too", keys.toString().contains("11 "));
         check("every extra part joins the score", keys.toString().contains("7 ")
                 && keys.toString().contains("9 ") && keys.toString().contains("10 ")
                 && keys.toString().contains("8 "));
@@ -202,6 +224,118 @@ public class TTheoryX {
         check("options lines reach the levels", full.levels.toString().contains("put/call"));
         Theory.Out bare = Theory.read(TTheory.world(0.12, 13, 15.5));
         check("missing sources are named", bare.missing.size() >= 4);
+
+        // Rotation: offense sectors run, defense sectors sag
+        Theory.In rot = TTheory.world(0.05, 15, 17);
+        for (int i = 0; i < rot.sector.length; i++) {
+            rot.sector[i] = TTheory.daily(30 + i, 50, 0.05, 320, i <= 6 ? 0.2 : -0.1);
+        }
+        Theory.Part rp = TheoryX.rotation(rot);
+        System.out.println("      rotation: " + rp.score + " " + rp.lines);
+        check("offense leading scores risk-on", rp != null && rp.score > 50
+                && rp.lines.toString().contains("toward offense")
+                && rp.lines.get(0).startsWith("Leading: Tech"));
+        for (int i = 0; i < rot.sector.length; i++) {
+            rot.sector[i] = TTheory.daily(30 + i, 50, 0.05, 320, i <= 6 ? -0.1 : 0.2);
+        }
+        check("defense leading scores risk-off", TheoryX.rotation(rot).score < -50
+                && TheoryX.rotation(rot).lines.toString().contains("toward defense"));
+        check("no sectors, no rotation part", TheoryX.rotation(new Theory.In()) == null);
+
+        // Leaders and laggards
+        double[][] cl = new double[60][];
+        for (int i = 0; i < 60; i++) {
+            cl[i] = new double[63];
+            for (int k2 = 0; k2 < 63; k2++) {
+                cl[i][k2] = i < 10 ? 100 + k2 * (i + 1) * 0.1 : i < 15 ? 200 - k2 * (i - 9) * 0.2
+                        : k2 == 62 ? 100 : 100 + (k2 % 2 == 0 ? 0.5 : -0.5);
+            }
+        }
+        Theory.Out lo = new Theory.Out();
+        TheoryX.leaders(cl, lo);
+        System.out.println("      highs " + lo.highs + " lows " + lo.lows + " lead "
+                + java.util.Arrays.toString(lo.leadIdx) + " lag " + java.util.Arrays.toString(lo.lagIdx));
+        check("ten at highs, five at lows", lo.highs == 10 && lo.lows == 5);
+        check("strongest leader first, weakest laggard first", lo.leadIdx.length == 8
+                && lo.leadIdx[0] == 9 && lo.lagIdx.length == 5 && lo.lagIdx[0] == 14
+                && lo.leadPct[0] > lo.leadPct[1] && lo.lagPct[0] < lo.lagPct[1]);
+
+        // Bonds and credit
+        TheoryX.Fred curve = series(0.6, 0.0, 40), junkCalm = series(3.1, 0.0, 40),
+                junkBad = series(4.5, 0.05, 40);
+        Theory.Part cp = TheoryX.credit(curve, junkCalm);
+        check("normal curve and tight spreads read well", cp != null && cp.score > 20
+                && cp.lines.get(0).contains("more than the 2-year"));
+        Theory.Part cb = TheoryX.credit(series(-0.4, 0, 40), junkBad);
+        System.out.println("      credit bad: " + cb.score + " " + cb.lines);
+        check("upside-down curve and widening spreads read badly", cb.score < -30
+                && cb.lines.toString().contains("Upside down"));
+        check("no bond data, no part", TheoryX.credit(null, null) == null);
+
+        // Oil, metals, Bitcoin
+        Theory.In cx = new Theory.In();
+        cx.copper = TTheory.daily(1, 4, 0.005, 60, 0.4);
+        cx.gold = TTheory.daily(2, 2000, 2, 60, -0.1);
+        cx.btc = TTheory.daily(3, 60000, 100, 60, 0.8);
+        cx.oil = TTheory.daily(4, 70, 0.1, 60, 0.02);
+        Theory.Part xp = TheoryX.cross(cx);
+        System.out.println("      cross: " + xp.score + " " + xp.lines);
+        check("copper over gold and rising Bitcoin read risk-on", xp.score > 40);
+        cx.oil = TTheory.daily(4, 70, 0.1, 60, 1.2);
+        check("an oil spike drags it down", TheoryX.cross(cx).score < xp.score
+                && TheoryX.cross(cx).lines.toString().contains("spike"));
+        check("nothing loaded, no part", TheoryX.cross(new Theory.In()) == null);
+
+        // Overseas: sessions that closed a few hours ago count, stale ones don't
+        Theory.In gl = new Theory.In();
+        gl.now = TTheory.at(2026, 12, 14, 8, 0);
+        gl.global = new MarketData.Series[4];
+        gl.global[0] = TTheory.daily(5, 100, 0.01, 30, 0.5);
+        gl.global[2] = TTheory.daily(6, 100, 0.01, 30, 0.7);
+        for (int i : new int[]{0, 2}) {
+            long shift = gl.now - 5 * 3600000L - gl.global[i].times[29];
+            for (int k2 = 0; k2 < 30; k2++) gl.global[i].times[k2] += shift;
+        }
+        Theory.Part gp = TheoryX.overseas(gl);
+        check("fresh overseas gains lead in positively, full weight before the open",
+                gp != null && gp.score > 30 && gp.weight == 1
+                        && gp.lines.get(0).contains("Japan") && gp.lines.get(0).contains("Germany"));
+        gl.now += 40 * 3600000L;
+        check("two-day-old sessions are ignored", TheoryX.overseas(gl) == null);
+
+        // Breadth right now
+        double[][] sess = new double[200][];
+        for (int i = 0; i < 200; i++) {
+            sess[i] = new double[20];
+            for (int k2 = 0; k2 < 20; k2++) sess[i][k2] = 100 + (i < 160 ? k2 : -k2) * 0.1;
+        }
+        Theory.Part ip = TheoryX.intraBreadth(sess);
+        check("80% rising all day reads strongly positive", ip != null && ip.score == 60
+                && ip.lines.get(1).contains("broad move"));
+        check("too few stocks, no part", TheoryX.intraBreadth(new double[50][]) == null);
+
+        // Fed expectations
+        long meet = TheoryX.nextFed(TTheory.at(2026, 12, 14, 12, 0));
+        System.out.println("      next Fed " + new java.util.Date(meet) + " contract "
+                + TheoryX.fedContract(meet));
+        check("the calendar knows the next Fed meeting", meet > TTheory.at(2026, 12, 14, 12, 0)
+                && meet < TTheory.at(2027, 3, 1, 0, 0));
+        check("contract is the month after the meeting",
+                TheoryX.fedContract(TTheory.at(2026, 12, 16, 14, 0)).equals("ZQF27.CBT")
+                        && TheoryX.fedContract(TTheory.at(2027, 3, 17, 14, 0)).equals("ZQJ27.CBT"));
+        MarketData.Series ff = TTheory.daily(8, 96.30, 0.0, 10, 0);
+        for (int i = 0; i < 10; i++) ff.values[i] = 96.30 + i * 0.02;
+        TheoryX.Fred eff = series(3.63, 0, 5);
+        Theory.Out fo = new Theory.Out();
+        long fm = TTheory.at(2026, 12, 16, 14, 0);
+        Theory.Part fp2 = TheoryX.fed(ff, eff, fm, TTheory.at(2026, 12, 15, 12, 0), fo);
+        System.out.println("      fed: " + fp2.score + " " + fp2.lines);
+        // implied 100 - 96.48 = 3.52, eff 3.63: -0.11 => 44% of a cut; a week ago -0.01
+        check("a cut is partly priced, and the week's drift toward cuts scores up",
+                fp2 != null && fp2.lines.get(0).contains("44% chance of a quarter-point cut")
+                        && fp2.score > 0);
+        check("a meeting tomorrow adds a caution", fo.careful.size() == 1);
+        check("no futures, no part", TheoryX.fed(null, eff, fm, 0, fo) == null);
 
         Theory.setTuning("2,0.5,junk");
         check("tuning text is read and bounded", Theory.MULT[0] == 2 && Theory.MULT[1] == 0.5

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v68**.
+- Latest release: **v69**.
 
 ## Standing rules
 
@@ -752,6 +752,30 @@ The owner doesn't want more things on the chart: these feed the score, the reaso
 - Volume check: Rating menu > Volume read now starts with what share of the official daily
   volume the intraday bars add up to (`VolRead.coverage`). The bar still forming on a live
   chart is no longer judged as heavy or light.
+
+## v69: seven more Market Theory inputs
+
+All in `TheoryX.java`; keys `K_ROTATION`..`K_FED` (11-16) in `Theory.BASE/MULT/K_NAME`.
+Tests: `TTheoryX` is now 64 checks. **The new downloads are again unverified against the
+live feeds; each fails quietly and is named in the red "didn't load" line.**
+- Sector rotation (weight 6): each sector against SPY over 1 and 3 months, sorted into
+  leading / improving / fading / lagging; offense minus defense sets the score. Rebuildable
+  for the past, so it takes part in tuning and the track record.
+- Leaders and laggards: S&P stocks at three-month highs / lows from the 500 already loaded,
+  eight strongest and weakest as tappable tickers. Not scored.
+- Bonds and credit (6): FRED `T10Y2Y` (yield curve) and `BAMLH0A0HYM2` (junk spread).
+- Oil, metals and Bitcoin (5): `CL=F`, `GC=F`, `HG=F`, `BTC-USD`; copper against gold,
+  Bitcoin's month, oil shocks either way. Rebuildable for the past.
+- Overseas (5, or 2 once New York is open): `^N225`, `^HSI`, `^GDAXI`, `^FTSE`, only
+  sessions from the last 22 hours.
+- Breadth right now (8): today's 5-minute closes for all 500 (`HeatData.session`, spark
+  `range=1d&interval=5m`, 26 requests, only 9:50 AM to 4:05 PM New York, kept 5 minutes).
+  Share up from the open and above their plain average price of the day. The feed has no
+  volume here, so it is not true VWAP and the screen says so.
+- Fed expectations (3): the fed funds future for the month after the next meeting
+  (`TheoryX.fedContract`, e.g. `ZQG27.CBT`) against FRED `DFF`; odds assume a quarter-point
+  move. Scored only on the week's drift. The contract ticker format is the least certain
+  piece here.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

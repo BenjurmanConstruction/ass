@@ -250,6 +250,10 @@ public class ScanActivity extends Activity {
                 if (!warn.isEmpty()) {
                     card.addView(Ui.text(this, warn, 12, Ui.DANGER), Ui.full(this, 2));
                 }
+                String plan = Rating.gamePlan(row.r);
+                if (!plan.isEmpty()) {
+                    card.addView(Ui.text(this, plan, 12, Ui.SUB), Ui.full(this, 3));
+                }
                 card.addView(Ui.text(this, "Long-term: " + dip, 12, Ui.SUB), Ui.full(this, 2));
             }
             card.setOnClickListener(new View.OnClickListener() {

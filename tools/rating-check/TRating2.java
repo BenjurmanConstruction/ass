@@ -52,9 +52,9 @@ public class TRating2 {
 
         // Weights
         int normal = ru.score;
-        Rating.setWeights("0,0,0,0,0,0,0,0,0");
+        Rating.setWeights("0,0,0,0,0,0,0,0,0,0");
         check("all weights at zero gives zero, no crash", Rating.rate(up, false).score == 0);
-        Rating.setWeights("100,0,0,0,0,0,0,0,0");
+        Rating.setWeights("100,0,0,0,0,0,0,0,0,0");
         Rating.Result onlyMa = Rating.rate(up, false);
         check("averages alone: a clean uptrend is near +100", onlyMa.score >= 85);
         Rating.setWeights("junk,,x");

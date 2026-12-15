@@ -631,7 +631,8 @@ public class FullChartActivity extends Activity {
             } else {
                 sb.append(Rating.label(r.score)).append("  ").append(Rating.signed(r.score))
                         .append("\n").append(Rating.setup(r))
-                        .append("\n").append(Rating.levels(r)).append("\n\n");
+                        .append("\n\n").append(Rating.gamePlan(r))
+                        .append("\n\n").append(Rating.levels(r)).append("\n\n");
                 String warn = marketWarning(r);
                 if (!warn.isEmpty()) sb.append(warn).append("\n\n");
                 reasons(sb, r);

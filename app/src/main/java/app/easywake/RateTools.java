@@ -157,6 +157,8 @@ final class RateTools {
                 final String five = Rating.trackText(Rating.backtest(reg, intraday, 5), 5);
                 final String ten = Rating.trackText(Rating.backtest(reg, intraday, 10), 10);
                 final int n = reg == null ? 0 : reg.values.length;
+                final double[] link = Rating.partsLink(reg, intraday, 5);
+                final String parts = Rating.partsText(link);
                 h.post(new Runnable() {
                     @Override
                     public void run() {
@@ -169,10 +171,28 @@ final class RateTools {
                                 + " most recent " + tfName.toLowerCase(Locale.US) + " bars "
                                 + "loaded, without the market comparison. The past doesn't "
                                 + "promise the future, and a few hundred bars is a small "
-                                + "sample.";
-                        new AlertDialog.Builder(a)
+                                + "sample.\n\nWHICH PARTS EARNED THEIR PLACE HERE\n" + parts
+                                + "\nEach part's own reading against price 5 bars later. "
+                                + "\"Weight by what helped\" turns up the parts that worked "
+                                + "on this chart and turns down the ones that didn't, for "
+                                + "every chart. Rating menu, Weights, puts it back.";
+                        AlertDialog.Builder dlg = new AlertDialog.Builder(a)
                                 .setTitle(symbol + "  " + tfName + " track record")
-                                .setMessage(msg).setPositiveButton("Close", null).show();
+                                .setMessage(msg).setPositiveButton("Close", null);
+                        if (!five.startsWith("Not enough") && !parts.startsWith("Not enough")) {
+                            dlg.setNeutralButton("Weight by what helped",
+                                    new DialogInterface.OnClickListener() {
+                                        @Override
+                                        public void onClick(DialogInterface d, int which) {
+                                            Prefs.putString(a, "rateW", Rating.weightsFrom(link));
+                                            init(a);
+                                            say(a, "Weights set from " + symbol + "'s track "
+                                                    + "record. Reopen the rating to see the "
+                                                    + "new score.");
+                                        }
+                                    });
+                        }
+                        dlg.show();
                     }
                 });
             }

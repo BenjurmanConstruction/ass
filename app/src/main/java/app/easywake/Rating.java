@@ -206,6 +206,11 @@ final class Rating {
         int trend;
         boolean brokeUp, brokeDown, macdRising;
         double last;
+        /** Support, resistance, trendlines and the rest (never null once rated). */
+        Levels.Out lv = new Levels.Out();
+        /** Each part's points and the most it could have had, by weight group. */
+        final double[] gs = new double[W.length], gm = new double[W.length];
+        double tS, tP;
     }
 
     /** "High 655.20 · Low 643.10 (last 20 bars)", then the last swings when there are any. */
@@ -217,6 +222,8 @@ final class Rating {
             s += "\nLast swing high " + FullChart.price(r.swingHi) + "  \u00b7  swing low "
                     + FullChart.price(r.swingLo);
         }
+        String zones = Levels.line(r.lv);
+        if (!zones.isEmpty()) s += "\n" + zones;
         return s;
     }
 
@@ -285,8 +292,9 @@ final class Rating {
     /** What each part of the rating is called, and how much each counts (1 = normal). */
     static final String[] W_NAMES = {"Moving averages", "Trend strength (ADX)",
             "Higher highs / lower lows", "Breakouts", "Momentum (RSI, MACD)", "VWAP", "Volume",
-            "Stretch from the 20 average", "Strength against the market"};
-    static final double[] W = {1, 1, 1, 1, 1, 1, 1, 1, 1};
+            "Stretch from the 20 average", "Strength against the market",
+            "Levels and patterns (support, trendlines, candles, squeeze)"};
+    static final double[] W = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 
     /** Reads weights saved as "100,150,0,..." (percent); anything odd leaves them at normal. */
     static void setWeights(String raw) {
@@ -357,6 +365,14 @@ final class Rating {
         }
         if (h0 < 0 || l0 < 0) return null;
         return new int[]{h0, h1, l0, l1};
+    }
+
+    /** Credits what was scored since the last call to weight group g. */
+    private static void tally(Result r, int g, double sum, double possible) {
+        r.gs[g] += sum - r.tS;
+        r.gm[g] += possible - r.tP;
+        r.tS = sum;
+        r.tP = possible;
     }
 
     /** Rates one set of bars. intraday says whether VWAP means anything for them. */
@@ -461,6 +477,7 @@ final class Rating {
             else if (slope <= -0.5) r.down.add("The 20 average is falling");
         }
 
+        tally(r, 0, sum, possible);
         // ----- How strong the trend is, and which side has it
         double[] dm = adx(s.hi, s.lo, c);
         if (dm != null) {
@@ -482,6 +499,7 @@ final class Rating {
             }
         }
 
+        tally(r, 1, sum, possible);
         // ----- Structure: are the swings stepping up or down?
         double[] sw = swings(s.hi, s.lo);
         if (sw != null) {
@@ -499,6 +517,7 @@ final class Rating {
             }
         }
 
+        tally(r, 2, sum, possible);
         // ----- Breakout from the last 20 bars
         double top20 = -Double.MAX_VALUE, bot20 = Double.MAX_VALUE;
         for (int i = n - 21; i < n - 1; i++) {
@@ -518,6 +537,7 @@ final class Rating {
             r.down.add("Breaking down below the last 20 bars' low");
         }
 
+        tally(r, 3, sum, possible);
         // ----- Momentum
         double rsi = rsi(c);
         r.rsi = rsi;
@@ -557,6 +577,7 @@ final class Rating {
             r.down.add(hist < 0 ? "Downward momentum is building" : "Upward momentum is fading");
         }
 
+        tally(r, 4, sum, possible);
         // ----- VWAP (intraday only, and only when there is volume to weight by)
         double[] vwap = intraday ? FullChart.vwap(s) : null;
         if (vwap != null && !Double.isNaN(vwap[n - 1])) {
@@ -570,6 +591,7 @@ final class Rating {
             }
         }
 
+        tally(r, 5, sum, possible);
         // ----- Volume behind the latest move
         double recent = 0, usual = 0;
         for (int i = n - 5; i < n; i++) recent += s.volume[i];
@@ -595,6 +617,7 @@ final class Rating {
             }
         }
 
+        tally(r, 6, sum, possible);
         // ----- Volume at the turns: were the last bounce and rejection defended?
         VolRead.Out vr = VolRead.read(s, intraday);
         if (vr.ok && (vr.lastBounce != null || vr.lastReject != null)) {
@@ -605,6 +628,7 @@ final class Rating {
             r.notes.addAll(vr.notes);
         }
 
+        tally(r, 6, sum, possible);
         // ----- Divergence: price makes a new swing but RSI doesn't follow
         int[] si = swingIdx(s.hi, s.lo);
         if (si != null) {
@@ -620,6 +644,7 @@ final class Rating {
             }
         }
 
+        tally(r, 4, sum, possible);
         // ----- Stretch: a long way from the 20 average tends to snap back
         if (atr > 0) {
             possible += 6 * W[7];
@@ -634,6 +659,7 @@ final class Rating {
             }
         }
 
+        tally(r, 7, sum, possible);
         // ----- Strength against the market over the last 20 bars
         if (bench != null && bench.ok() && bench.values.length >= 21 && c[n - 21] > 0) {
             double[] bc = bench.values;
@@ -650,7 +676,28 @@ final class Rating {
             else if (lean <= -0.5) r.down.add("Weaker than" + x);
         }
 
-        r.score = possible <= 0 ? 0 : (int) Math.round(100 * sum / possible);
+        tally(r, 8, sum, possible);
+        // ----- Levels and patterns: support and resistance, trendlines, anchored VWAP,
+        // the day's levels, candles at levels, the squeeze
+        double vwLast = Double.NaN;
+        if (intraday) {
+            double[] vw = FullChart.vwap(s);
+            vwLast = vw[n - 1];
+        }
+        Levels.Out lv = Levels.read(s, atr, m20, vwLast, vr.ok ? vr.rel : null);
+        r.lv = lv;
+        if (lv.ok && lv.max > 0) {
+            possible += lv.max * W[9];
+            sum += lv.pts * W[9];
+            r.up.addAll(lv.up);
+            r.down.addAll(lv.down);
+            r.notes.addAll(lv.notes);
+        }
+        tally(r, 9, sum, possible);
+
+        // Rounded away from zero both ways, so a mirrored chart gets the mirrored score.
+        double raw = possible <= 0 ? 0 : 100 * sum / possible;
+        r.score = (int) (Math.signum(raw) * Math.round(Math.abs(raw)));
         r.ok = true;
         return r;
     }
@@ -755,6 +802,8 @@ final class Rating {
         boolean vol = !Double.isNaN(r.relVol) && r.relVol >= 1.3;
         double toM20 = r.atr > 0 ? Math.abs(r.last - r.m20) / r.atr : 9;
         boolean chop = !Double.isNaN(r.adx) && r.adx < 18;
+        if (r.lv.fired > 0) return "Squeeze releasing to the upside";
+        if (r.lv.fired < 0) return "Squeeze releasing to the downside";
         if (r.brokeUp) return vol ? "Breakout on strong volume" : "Breakout over the 20-bar high";
         if (r.brokeDown) return vol ? "Breakdown on strong volume" : "Breakdown under the 20-bar low";
         if (r.stretch >= 3) {
@@ -775,6 +824,7 @@ final class Rating {
             if (r.last > r.m20) return "Trying to turn up out of a downtrend";
             return "Downtrend, under the 20";
         }
+        if (r.lv.squeeze >= 5) return "Squeeze: coiled tight, waiting to break";
         if (chop && Math.abs(r.score) < 25) return "Chop: no trend";
         if (r.last > r.m20 && r.last > r.m50) return "Trying to turn up";
         if (r.last < r.m20 && r.last < r.m50) return "Rolling over";
@@ -796,19 +846,88 @@ final class Rating {
     }
 
     /**
-     * A suggested stop and target for a trade taken at px: the stop just past the last swing
-     * when that's a sensible distance away (half to four bar-sizes), otherwise one and a half
-     * bar-sizes; the target twice as far the other way. {stop, target}, or null.
+     * A suggested stop and target for a trade taken at px. The stop goes just past the
+     * support (or resistance, for a short) zone when one sits half to four bar-sizes away,
+     * otherwise past the last swing, otherwise one and a half bar-sizes. The target is the
+     * next zone the other way when that pays at least one and a half times the risk,
+     * otherwise twice the risk. {stop, target}, or null.
      */
     static double[] plan(Result r, double px, boolean lng) {
         if (r == null || !r.ok || r.atr <= 0 || Double.isNaN(px) || px <= 0) return null;
-        double swing = lng ? r.swingLo : r.swingHi;
-        double dist = Double.isNaN(swing) ? Double.NaN : (lng ? px - swing : swing - px);
-        if (Double.isNaN(dist) || dist < 0.5 * r.atr || dist > 4 * r.atr) dist = 1.5 * r.atr;
+        Levels.Zone guard = lng ? r.lv.support : r.lv.resistance;
+        Levels.Zone goal = lng ? r.lv.resistance : r.lv.support;
+        double dist = Double.NaN;
+        if (guard != null) {
+            dist = (lng ? px - guard.price : guard.price - px) + 0.3 * r.atr;
+            if (dist < 0.5 * r.atr || dist > 4 * r.atr) dist = Double.NaN;
+        }
+        if (Double.isNaN(dist)) {
+            double swing = lng ? r.swingLo : r.swingHi;
+            dist = Double.isNaN(swing) ? Double.NaN : (lng ? px - swing : swing - px);
+            if (Double.isNaN(dist) || dist < 0.5 * r.atr || dist > 4 * r.atr) dist = 1.5 * r.atr;
+        }
         double stop = lng ? px - dist : px + dist;
         double target = lng ? px + 2 * dist : px - 2 * dist;
+        if (goal != null) {
+            double reward = lng ? goal.price - px : px - goal.price;
+            if (reward >= 1.5 * dist && reward <= 6 * dist) target = goal.price;
+        }
         if (stop <= 0 || target <= 0) return null;
         return new double[]{stop, target};
+    }
+
+    /** The whole read in one or two sentences: which way to lean, where, and the lines. */
+    static String gamePlan(Result r) {
+        if (r == null || !r.ok || r.atr <= 0) return "";
+        double px = r.last;
+        String sup = r.lv.support != null ? FullChart.price(r.lv.support.price)
+                : !Double.isNaN(r.swingLo) && r.swingLo < px ? FullChart.price(r.swingLo) : null;
+        String res = r.lv.resistance != null ? FullChart.price(r.lv.resistance.price)
+                : !Double.isNaN(r.swingHi) && r.swingHi > px ? FullChart.price(r.swingHi) : null;
+        if (r.score >= 25) {
+            double[] p = plan(r, px, true);
+            if (r.stretch >= 2.5) {
+                return "Game plan: bullish but stretched, so don't chase. Wait for a dip "
+                        + "toward the 20 average (" + FullChart.price(r.m20) + ")"
+                        + (sup != null ? " or support at " + sup : "") + ".";
+            }
+            // The nearest thing under price to buy against: the 20 average or the zone.
+            String dip = r.m20 < px && (r.lv.support == null || r.m20 > r.lv.support.price)
+                    ? "the 20 average (" + FullChart.price(r.m20) + ")" : sup;
+            return "Game plan: lean long. "
+                    + (dip != null ? "Dips toward " + dip + " are better entries than "
+                    + "chasing. " : "") + (p == null ? "" : "Taken here, the stop goes under "
+                    + FullChart.price(p[0]) + " and the first target is "
+                    + FullChart.price(p[1]) + ".");
+        }
+        if (r.score <= -25) {
+            double[] p = plan(r, px, false);
+            if (r.stretch <= -2.5) {
+                return "Game plan: bearish but stretched, so don't chase it lower. A bounce "
+                        + "toward the 20 average (" + FullChart.price(r.m20) + ")"
+                        + (res != null ? " or resistance at " + res : "")
+                        + " is the better short, and longs are still early.";
+            }
+            String pop = r.m20 > px && (r.lv.resistance == null
+                    || r.m20 < r.lv.resistance.price)
+                    ? "the 20 average (" + FullChart.price(r.m20) + ")" : res;
+            return "Game plan: lean short, or stay out of longs. "
+                    + (pop != null ? "Bounces toward " + pop + " are better entries than "
+                    + "chasing. " : "") + (p == null ? "" : "Taken here, the stop goes over "
+                    + FullChart.price(p[0]) + " and the first target is "
+                    + FullChart.price(p[1]) + ".");
+        }
+        if (r.lv.squeeze >= 5) {
+            return "Game plan: wait for the squeeze to break. "
+                    + (res != null ? "Over " + res + " go with the bulls" : "")
+                    + (res != null && sup != null ? ", " : "")
+                    + (sup != null ? "under " + sup + " go with the bears" : "") + ".";
+        }
+        return "Game plan: no edge yet. "
+                + (res != null ? "Over " + res + " the bulls have it" : "")
+                + (res != null && sup != null ? ", " : "")
+                + (sup != null ? "under " + sup + " the bears do" : "")
+                + (res != null || sup != null ? ". In between is chop." : "Wait for a level.");
     }
 
     // ------------------------------------------------------------------ history and proof
@@ -914,6 +1033,82 @@ final class Rating {
         }
         for (int i = 0; i < t.length; i++) t[i].avg = t[i].count == 0 ? 0 : sum[i] / t[i].count;
         return t;
+    }
+
+    /**
+     * Which parts of the rating have earned their place on this chart: for each weight group,
+     * how well its own reading lined up with price ahead bars later over the last 500 bars
+     * (a correlation, -1 to +1). Returns one entry per group, NaN where it can't be judged.
+     */
+    static double[] partsLink(MarketData.Series s, boolean intraday, int ahead) {
+        double[] out = new double[W.length];
+        java.util.Arrays.fill(out, Double.NaN);
+        if (s == null || !s.ok() || s.hi.length != s.values.length) return out;
+        int n = s.values.length, from = Math.max(59, n - ahead - 500);
+        int rows = n - ahead - from;
+        if (rows < 60) return out;
+        double[][] x = new double[W.length][rows];
+        boolean[][] got = new boolean[W.length][rows];
+        double[] y = new double[rows];
+        for (int i = from; i < n - ahead; i++) {
+            Result r = rate(window(s, Math.max(0, i + 1 - LOOK), i + 1), intraday);
+            int row = i - from;
+            y[row] = (s.values[i + ahead] / s.values[i] - 1) * 100;
+            if (!r.ok) continue;
+            for (int g = 0; g < W.length; g++) {
+                if (r.gm[g] <= 0) continue;
+                x[g][row] = r.gs[g] / r.gm[g];
+                got[g][row] = true;
+            }
+        }
+        for (int g = 0; g < W.length; g++) {
+            double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+            int c = 0;
+            for (int row = 0; row < rows; row++) {
+                if (!got[g][row]) continue;
+                c++;
+                sx += x[g][row];
+                sy += y[row];
+                sxx += x[g][row] * x[g][row];
+                syy += y[row] * y[row];
+                sxy += x[g][row] * y[row];
+            }
+            if (c < 60) continue;
+            double vx = sxx - sx * sx / c, vy = syy - sy * sy / c;
+            if (vx <= 1e-12 || vy <= 1e-12) continue;
+            out[g] = (sxy - sx * sy / c) / Math.sqrt(vx * vy);
+        }
+        return out;
+    }
+
+    /** partsLink in words, best first. */
+    static String partsText(double[] link) {
+        StringBuilder sb = new StringBuilder();
+        boolean[] used = new boolean[link.length];
+        for (int pick = 0; pick < link.length; pick++) {
+            int best = -1;
+            for (int g = 0; g < link.length; g++) {
+                if (used[g] || Double.isNaN(link[g])) continue;
+                if (best < 0 || link[g] > link[best]) best = g;
+            }
+            if (best < 0) break;
+            used[best] = true;
+            sb.append(link[best] >= 0.08 ? "\u2713 " : link[best] <= -0.08 ? "\u2717 " : "\u2022 ")
+                    .append(W_NAMES[best]).append(String.format(Locale.US, ": %s (%+.2f)\n",
+                            link[best] >= 0.08 ? "helped" : link[best] <= -0.08
+                                    ? "pointed the wrong way" : "no clear link", link[best]));
+        }
+        return sb.length() == 0 ? "Not enough history to judge the parts." : sb.toString();
+    }
+
+    /** Weights that follow what helped: 1 + 3 x the link, in steps of 25%, 0 to 200%. */
+    static String weightsFrom(double[] link) {
+        StringBuilder sb = new StringBuilder();
+        for (int g = 0; g < W.length; g++) {
+            double m = Double.isNaN(link[g]) ? 1 : Math.max(0, Math.min(2, 1 + 3 * link[g]));
+            sb.append(g == 0 ? "" : ",").append((int) (Math.round(m * 4) * 25));
+        }
+        return sb.toString();
     }
 
     /** The track record as text, with a plain verdict on whether the rating has helped here. */

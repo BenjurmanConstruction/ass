@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v66**.
+- Latest release: **v67**.
 
 ## Standing rules
 
@@ -710,6 +710,29 @@ URL or the parsing is the first suspect.**
   bar; solid = heavy volume, outlined = light, dot = ordinary. Hidden when zoomed far out.
 - Rating menu > "Volume read" lists the verdict and the last 14 events in words.
 - Regular hours only; indexes have no volume and say so.
+
+## v67: levels and patterns inside the rating, and a game plan
+
+The owner doesn't want more things on the chart: these feed the score, the reasons and one
+"game plan" sentence. Nothing new is drawn.
+- `Levels.java` (pure, `tools/rating-check/TLevels.java`, 27 checks): support/resistance
+  zones (turns within 0.6 bar-sizes merged closest-first, so highs and lows are treated
+  alike), rising/falling trendlines through the last two swing lows/highs and whether they
+  broke, VWAP anchored at the 120-bar low and high, yesterday's high/low/close and today's
+  opening range (intraday), candlestick patterns only where they sit on a level (hammer,
+  shooting star, engulfing; inside bar as a note), and the squeeze (Bollinger inside
+  Keltner) with a fresh release.
+- New weight group 9 "Levels and patterns" (`Rating.W` now has 10 entries; saved weights
+  with 9 still load). `Result.gs/gm` hold each group's points and maximum.
+- `Rating.plan` now puts the stop just past the support/resistance zone and the target at
+  the next zone when that pays 1.5x the risk or more (else 2x).
+- `Rating.gamePlan(r)`: one or two sentences (lean, the better entry, stop, first target, or
+  "no edge yet: over X / under Y"). Shown at the top of the rating and on scanner rows.
+- Track record now ends with "which parts earned their place here" (`Rating.partsLink`:
+  each group's own reading against price 5 bars later) and a "Weight by what helped" button
+  (`Rating.weightsFrom`, global weights).
+- The score rounds away from zero both ways so a mirrored chart gets the mirrored score
+  (TRating checks this on 200 random charts).
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

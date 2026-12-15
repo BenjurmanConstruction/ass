@@ -131,6 +131,28 @@ public class TVolRead {
             none &= e.kind != VolRead.VWAP_BOUNCE && e.kind != VolRead.VWAP_REJECT;
         }
         check("and left out when VWAP doesn't apply", none);
+        // Volume check: 5 intraday days against daily bars with 25% more volume
+        MarketData.Series dd = new MarketData.Series();
+        dd.values = new double[days]; dd.open = new double[days]; dd.hi = new double[days];
+        dd.lo = new double[days]; dd.volume = new double[days]; dd.times = new long[days];
+        dd.gmtOffset = -18000;
+        for (int day = 0; day < days; day++) {
+            dd.times[day] = base + day * 86400000L;
+            dd.values[day] = 100; dd.open[day] = 100; dd.hi[day] = 101; dd.lo[day] = 99;
+            double sum = 0;
+            for (int k = 0; k < per; k++) sum += d.volume[day * per + k];
+            dd.volume[day] = sum * 1.25;
+        }
+        dd.last = 100;
+        double[] cov = VolRead.coverage(d, dd);
+        check("bars cover 80% of the daily volume over the four finished days",
+                Math.abs(cov[0] - 0.8) < 1e-9 && cov[1] == 4);
+        check("nothing to compare", VolRead.coverage(null, dd)[1] == 0);
+        d.volume[m - 1] = 50000;
+        boolean lastHeavy = false, lastHeavyLive = false;
+        for (VolRead.Ev e : VolRead.read(d, false).events) lastHeavy |= e.bar == m - 1;
+        for (VolRead.Ev e : VolRead.read(d, false, true).events) lastHeavyLive |= e.bar == m - 1;
+        check("a bar still forming isn't judged", lastHeavy && !lastHeavyLive);
         System.out.println(fails == 0 ? "ALL PASSED (" + n + " checks)" : fails + " FAILED");
     }
 }

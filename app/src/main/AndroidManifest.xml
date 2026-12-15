@@ -48,6 +48,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".HeatActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".FullChartActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"

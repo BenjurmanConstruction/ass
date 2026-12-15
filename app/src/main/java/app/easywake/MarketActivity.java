@@ -206,6 +206,15 @@ public class MarketActivity extends Activity {
             }
         });
         body.addView(theory, Ui.full(this, 10));
+        Button heat = Ui.button(this, "S&P 500 heat map", false);
+        heat.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new android.content.Intent(MarketActivity.this,
+                        HeatActivity.class));
+            }
+        });
+        body.addView(heat, Ui.full(this, 10));
         for (MarketData.Sym s : MarketData.INDEXES) addCard(s, true, false);
 
         body.addView(Ui.heading(this, "More markets"), Ui.full(this, 24));

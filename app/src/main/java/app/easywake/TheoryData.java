@@ -17,8 +17,7 @@ final class TheoryData {
     private static volatile Theory.Out lastOut;
     private static volatile long lastAt;
     // Slow-moving sources are kept longer than prices.
-    private static double[][] wide;
-    private static long wideAt, optAt, slowAt;
+    private static long optAt, slowAt;
     private static String chain;
     private static TheoryX.Fred[] fred;
     private static java.util.List<TheoryX.Fc> forecasts;
@@ -108,24 +107,6 @@ final class TheoryData {
             }
         });
         final long now = in.now;
-        // 100 stocks, 20 to a request, every 15 minutes.
-        if (wide == null || now - wideAt > 15 * 60000L) {
-            final double[][] fresh = new double[TheoryX.WIDE.length][];
-            for (int from = 0; from < TheoryX.WIDE.length; from += 20) {
-                final int start = from;
-                pool.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        String[] part = java.util.Arrays.copyOfRange(TheoryX.WIDE, start,
-                                Math.min(TheoryX.WIDE.length, start + 20));
-                        double[][] got = MarketData.spark(part);
-                        System.arraycopy(got, 0, fresh, start, got.length);
-                    }
-                });
-            }
-            wide = fresh;
-            wideAt = now;
-        }
         // The SPY options chain (a few megabytes), every 30 minutes.
         if (chain == null || now - optAt > 30 * 60000L) {
             optAt = now;
@@ -190,7 +171,8 @@ final class TheoryData {
             Thread.currentThread().interrupt();
         }
         in.now = System.currentTimeMillis();
-        in.wide = wide;
+        // Breadth across the whole S&P 500 (shared with the heat map), every 15 minutes.
+        in.wide = HeatData.closes(15 * 60000L, false, null);
         in.fred = fred;
         in.forecasts = forecasts;
         in.earn = earn;

@@ -142,6 +142,14 @@ final class VolRead {
 
     /** vwapOk: whether VWAP means anything on these bars (intraday, an hour or less). */
     static Out read(MarketData.Series s, boolean vwapOk) {
+        return read(s, vwapOk, false);
+    }
+
+    /**
+     * liveLast: the newest bar is still forming, so its volume is only part of a bar. It is
+     * left out of the heavy-bar and VWAP notes (turns already need three finished bars).
+     */
+    static Out read(MarketData.Series s, boolean vwapOk, boolean liveLast) {
         Out o = new Out();
         if (s == null || !s.ok() || s.hi.length != s.values.length) {
             o.why = "No data";
@@ -185,7 +193,8 @@ final class VolRead {
             }
         }
         // Single bars of very heavy volume that aren't themselves a turn.
-        for (int i = 1; i < n; i++) {
+        int stop = liveLast ? n - 1 : n;
+        for (int i = 1; i < stop; i++) {
             if (Double.isNaN(o.rel[i]) || o.rel[i] < VERY) continue;
             boolean near = false;
             for (int k = Math.max(0, i - 1); k <= Math.min(n - 1, i + 1); k++) near |= pivot[k];
@@ -199,7 +208,7 @@ final class VolRead {
         if (vwapOk && intraday(s)) {
             double[] vw = FullChart.vwap(s);
             int lastB = -9, lastR = -9;
-            for (int i = 1; i < n; i++) {
+            for (int i = 1; i < stop; i++) {
                 if (Double.isNaN(vw[i]) || Double.isNaN(vw[i - 1]) || Double.isNaN(o.rel[i])) {
                     continue;
                 }
@@ -287,6 +296,34 @@ final class VolRead {
             }
         }
         o.lean = (int) Math.round(Math.max(-100, Math.min(100, lean)));
+    }
+
+    /**
+     * How much of each day's official volume the intraday bars add up to: {average share
+     * (1 = all of it), days compared}. The newest intraday day is skipped (it may not be
+     * over). Bars miss the opening and closing auctions and some off-exchange prints, so
+     * well under 1 is normal; what matters is that it's steady from day to day.
+     */
+    static double[] coverage(MarketData.Series intra, MarketData.Series daily) {
+        if (intra == null || daily == null || !intra.ok() || !daily.ok()) return new double[]{0, 0};
+        Map<Long, Double> perDay = new java.util.LinkedHashMap<>();
+        long newest = Long.MIN_VALUE;
+        for (int i = 0; i < intra.values.length && i < intra.volume.length; i++) {
+            long d = Math.floorDiv(intra.times[i] / 1000 + intra.gmtOffset, 86400L);
+            newest = Math.max(newest, d);
+            Double sum = perDay.get(d);
+            perDay.put(d, (sum == null ? 0 : sum) + intra.volume[i]);
+        }
+        double total = 0;
+        int days = 0;
+        for (int k = 0; k < daily.values.length && k < daily.volume.length; k++) {
+            long d = Math.floorDiv(daily.times[k] / 1000 + daily.gmtOffset, 86400L);
+            Double sum = perDay.get(d);
+            if (sum == null || d == newest || daily.volume[k] <= 0 || sum <= 0) continue;
+            total += sum / daily.volume[k];
+            days++;
+        }
+        return new double[]{days == 0 ? 0 : total / days, days};
     }
 
     /** One event in a sentence. when is its time, already formatted. */

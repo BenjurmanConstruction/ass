@@ -51,7 +51,7 @@ final class Theory {
             K_TAPE = 5, K_NEWS = 6, K_FUTURES = 7, K_SEASON = 8, K_WIDE = 9, K_MACRO = 10;
     static final String[] K_NAME = {"Trend of the indexes", "Sector breadth", "Fear (the VIX)",
             "Risk appetite", "Rates and the dollar", "Today's tape", "Reaction to reports",
-            "Overnight futures", "Calendar habits", "Breadth across 100 stocks",
+            "Overnight futures", "Calendar habits", "Breadth across the S&P 500",
             "The economy's numbers"};
     /** Each part's normal share of the score. */
     static final double[] BASE = {30, 14, 20, 15, 5, 10, 5, 8, 3, 12, 6};
@@ -653,7 +653,7 @@ final class Theory {
             if (fu != null) out.parts.add(fu);
             Part wd = TheoryX.wide(in.wide);
             if (wd != null) out.parts.add(wd);
-            else out.missing.add("breadth across 100 stocks");
+            else out.missing.add("breadth across the S&P 500");
             Part mc = TheoryX.macro(in.fred, in.forecasts, in.now, out);
             if (mc != null) out.parts.add(mc);
             else out.missing.add("the economy's numbers");

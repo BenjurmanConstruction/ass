@@ -223,7 +223,7 @@ final class TheoryX {
         if (n < 40) return null;
         Theory.Part p = new Theory.Part();
         p.key = Theory.K_WIDE;
-        p.name = "Breadth across " + n + " big stocks";
+        p.name = "Breadth across " + n + " S&P 500 stocks";
         double a = 100.0 * over50 / n, b = 100.0 * over20 / n, d = 100.0 * adv / n;
         p.score = (int) Math.round((a * 2 - 100) * 0.45 + (b * 2 - 100) * 0.3
                 + (d * 2 - 100) * 0.15 + clamp((highs - lows) * 8.0 / n) * 100 * 0.1);

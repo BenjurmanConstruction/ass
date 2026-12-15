@@ -625,6 +625,38 @@ final class MarketData {
         return null;
     }
 
+    /** Each ticker's market value in dollars (0 unknown), or null if the request failed. */
+    static double[] caps(String[] symbols) {
+        if (netOff) return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (!handshake(attempt > 0)) continue;
+            try {
+                StringBuilder q = new StringBuilder();
+                for (int i = 0; i < symbols.length; i++) {
+                    q.append(i == 0 ? "" : ",").append(symbols[i]);
+                }
+                String body = httpWith("https://query1.finance.yahoo.com/v7/finance/quote?symbols="
+                        + URLEncoder.encode(q.toString(), "UTF-8") + "&fields=marketCap&crumb="
+                        + URLEncoder.encode(yCrumb, "UTF-8"), yCookie);
+                JSONArray arr = new JSONObject(body).getJSONObject("quoteResponse")
+                        .getJSONArray("result");
+                double[] out = new double[symbols.length];
+                for (int k = 0; k < arr.length(); k++) {
+                    JSONObject o = arr.getJSONObject(k);
+                    for (int i = 0; i < symbols.length; i++) {
+                        if (symbols[i].equalsIgnoreCase(o.optString("symbol"))) {
+                            out[i] = o.optDouble("marketCap", 0);
+                        }
+                    }
+                }
+                return out;
+            } catch (Exception e) {
+                // Most likely a stale crumb: get a new one and try once more.
+            }
+        }
+        return null;
+    }
+
     /** Like http(), for one big file: reads up to max bytes. */
     static String httpBig(String url, int max) throws Exception {
         if (netOff) throw new Exception("internet is switched off in Settings");

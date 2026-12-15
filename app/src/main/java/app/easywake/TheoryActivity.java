@@ -221,6 +221,15 @@ public class TheoryActivity extends Activity {
                 }
             });
             body.addView(refresh, Ui.full(this, 14));
+            Button heat = Ui.button(this, "S&P 500 heat map", false);
+            heat.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    startActivity(new android.content.Intent(TheoryActivity.this,
+                            HeatActivity.class));
+                }
+            });
+            body.addView(heat, Ui.full(this, 10));
             Button proof = Ui.button(this, "Has this score worked?", false);
             proof.setOnClickListener(new View.OnClickListener() {
                 @Override

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v67**.
+- Latest release: **v68**.
 
 ## Standing rules
 
@@ -733,6 +733,25 @@ The owner doesn't want more things on the chart: these feed the score, the reaso
   (`Rating.weightsFrom`, global weights).
 - The score rounds away from zero both ways so a mirrored chart gets the mirrored score
   (TRating checks this on 200 random charts).
+
+## v68: S&P 500 heat map, breadth across all 500, volume check
+
+- `Sp500.java`: 503 tickers by sector, generated from the public list (see
+  `tools/sp500/README.md`); refresh it a couple of times a year.
+- `HeatActivity` (Market screen and Market Theory screen): squarified treemap
+  (`Treemap.java`, pure), sectors as blocks, tiles sized by market value raised to 0.6 (so
+  the giants don't crowd the rest out) or equal; Today / 5 days / 1 month; tap for numbers
+  and the chart. `Heat.java` has the sums and colours. Tests `tools/rating-check/TTreemap.java`
+  (13), mock render `tools/chart-preview/PrevHeat.java`.
+- `HeatData`: closes via Yahoo spark, 26 requests of 20 tickers; if that feed returns
+  nothing and the heat map is open, falls back to one chart request per ticker (slow, with a
+  counter). Market values via the v7 quote + crumb, saved a week in pref `heatCaps`; without
+  them tiles are equal. **Still never run against the live feeds from the build machine.**
+- Market Theory's "breadth across 100 stocks" now uses all 503 through the same cache
+  (`TheoryX.WIDE` is no longer downloaded).
+- Volume check: Rating menu > Volume read now starts with what share of the official daily
+  volume the intraday bars add up to (`VolRead.coverage`). The bar still forming on a live
+  chart is no longer judged as heavy or light.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

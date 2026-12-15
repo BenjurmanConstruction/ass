@@ -450,7 +450,12 @@ public class FullChartActivity extends Activity {
         st.volEv = null;
         if (st.n() < 30) return null;
         MarketData.Series reg = Rating.regularOnly(st.s);
-        VolRead.Out o = VolRead.read(reg, vwNow());
+        // On a live chart the newest bar is still filling in, so its volume isn't judged.
+        int n = st.n();
+        long barMs = Math.max(60000L, st.s.times[n - 1] - st.s.times[n - 2]);
+        boolean live = replayFull == null && MarketData.intraday(st.bar)
+                && System.currentTimeMillis() - st.s.times[n - 1] < barMs;
+        VolRead.Out o = VolRead.read(reg, vwNow(), live);
         if (!o.ok) return o;
         java.util.List<VolRead.Ev> out = new java.util.ArrayList<>();
         int k = 0;
@@ -496,9 +501,38 @@ public class FullChartActivity extends Activity {
                     + "a bounce, R a rejection, V a VWAP test, H a very heavy bar; solid "
                     + "tags are heavy volume, outlined ones light. Regular hours only.");
         }
-        new AlertDialog.Builder(this)
+        final AlertDialog dlg = new AlertDialog.Builder(this)
                 .setTitle(symbol + "  " + MarketData.BAR_LABELS[st.bar] + " volume read")
                 .setMessage(sb.toString()).setPositiveButton("Close", null).show();
+        // How complete is this feed's intraday volume? Compare it with the official daily.
+        if (o != null && o.ok && MarketData.intraday(st.bar) && replayFull == null) {
+            final String text = sb.toString();
+            final String sym = symbol;
+            final MarketData.Series intra = Rating.regularOnly(st.s);
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final double[] cov = VolRead.coverage(intra,
+                            MarketData.fetchInterval(sym, "1d", "1mo"));
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!dlg.isShowing() || cov[1] < 1) return;
+                            dlg.setMessage(String.format(Locale.US, "VOLUME CHECK: these "
+                                    + "bars add up to %.0f%% of the official daily volume "
+                                    + "(%d day%s compared). The rest is the opening and "
+                                    + "closing auctions and trades this free feed doesn't "
+                                    + "put in its bars. %s\n\n", cov[0] * 100, (int) cov[1],
+                                    cov[1] == 1 ? "" : "s", cov[0] >= 0.6 ? "That's enough "
+                                    + "to trust heavy against light, since every bar is "
+                                    + "compared with the same feed's own normal."
+                                    : "That's thin, so treat the heavy and light labels on "
+                                    + "this ticker as rough.") + text);
+                        }
+                    });
+                }
+            }).start();
+        }
     }
 
     /** Works out the rating at each recent bar for the panel under the chart. */

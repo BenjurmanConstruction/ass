@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v65**.
+- Latest release: **v66**.
 
 ## Standing rules
 
@@ -692,6 +692,24 @@ URL or the parsing is the first suspect.**
 - Morning brief (`TheoryBrief`, `TheoryReceiver`, `TheoryJob`): alarm at 9:10 AM New York on
   weekdays starts a network job that reads the market and notifies. Pref `theoryMorn`
   (default on), switch at the bottom of the Market Theory screen.
+
+## v66: volume at bounces and rejections
+
+- `VolRead.java` (pure, `tools/rating-check/TVolRead.java`, 22 checks; preview
+  `tools/chart-preview/PrevVol.java`). Finds turns (a high or low with three bars each side),
+  and judges the volume there against normal: heavy at 1.5x or more, light at 0.75x or less.
+  A turn's volume is its busiest bar of three when any was heavy, otherwise the average.
+  Also flags lone bars at 2.5x or more and tests of VWAP.
+- Normal volume on intraday charts is **the same time of day on earlier days** (the open and
+  close are always busy); with under two earlier days, or on daily charts, the 20 bars before.
+- Verdict (`Out.lean`, -100 to 100) feeds the setup rating's Volume group (8 points) and its
+  reasons: held above a heavy-volume bounce, under a heavy-volume rejection, broke through
+  one, or lost one.
+- Chart: indicator bit `FullChart.VOLREAD` ("Volume at bounces and rejections"), switched on
+  once for everyone (`fcVolReadSeen`). Tags: B bounce, R rejection, VB/VR VWAP tests, H heavy
+  bar; solid = heavy volume, outlined = light, dot = ordinary. Hidden when zoomed far out.
+- Rating menu > "Volume read" lists the verdict and the last 14 events in words.
+- Regular hours only; indexes have no volume and say so.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

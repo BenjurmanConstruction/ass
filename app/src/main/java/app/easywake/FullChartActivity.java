@@ -73,6 +73,12 @@ public class FullChartActivity extends Activity {
         st.bar = clampInt(savedBar, 0, MarketData.BAR_LABELS.length - 1);
         st.type = clampInt(Prefs.getInt(this, "fcType", FullChart.CANDLES), 0, 3);
         st.ind = Prefs.getInt(this, "fcInd", FullChart.VOL | FullChart.VWAP);
+        // The volume read is new: switch it on once, then leave the choice alone.
+        if (Prefs.getInt(this, "fcVolReadSeen", 0) == 0) {
+            st.ind |= FullChart.VOLREAD;
+            Prefs.putInt(this, "fcInd", st.ind);
+            Prefs.putInt(this, "fcVolReadSeen", 1);
+        }
         st.ext = Prefs.getInt(this, "fcExt", 1) == 1;
         st.topPad = 46 * d;
         unlocked = Tree.owned(this, "m_rating");
@@ -436,6 +442,65 @@ public class FullChartActivity extends Activity {
         }).start();
     }
 
+    /**
+     * Reads volume at the turns on regular-hours bars and lines the results up with the bars
+     * on screen (which may include pre-market and after-hours).
+     */
+    private VolRead.Out loadVolRead() {
+        st.volEv = null;
+        if (st.n() < 30) return null;
+        MarketData.Series reg = Rating.regularOnly(st.s);
+        VolRead.Out o = VolRead.read(reg, vwNow());
+        if (!o.ok) return o;
+        java.util.List<VolRead.Ev> out = new java.util.ArrayList<>();
+        int k = 0;
+        for (VolRead.Ev e : o.events) {
+            while (k < st.n() && st.s.times[k] < e.time) k++;
+            if (k >= st.n() || st.s.times[k] != e.time) continue;
+            VolRead.Ev c = new VolRead.Ev();
+            c.bar = k;
+            c.kind = e.kind;
+            c.time = e.time;
+            c.price = e.price;
+            c.rel = e.rel;
+            c.closePos = e.closePos;
+            out.add(c);
+        }
+        st.volEv = out;
+        return o;
+    }
+
+    /** The volume read in words: the verdict, then the latest turns, newest first. */
+    private void showVolRead() {
+        VolRead.Out o = loadVolRead();
+        StringBuilder sb = new StringBuilder();
+        if (o == null || !o.ok) {
+            sb.append(o == null ? "The chart is still loading." : o.why + ".");
+        } else {
+            for (String x : o.up) sb.append("+ ").append(x).append("\n");
+            for (String x : o.down) sb.append("\u2212 ").append(x).append("\n");
+            for (String x : o.notes) sb.append("\u2022 ").append(x).append("\n");
+            sb.append("\nLATEST, NEWEST FIRST\n");
+            int shown = 0;
+            for (int i = o.events.size() - 1; i >= 0 && shown < 14; i--, shown++) {
+                VolRead.Ev e = o.events.get(i);
+                sb.append(VolRead.describe(e, stampOf(st.s, e.time, st.bar))).append("\n");
+            }
+            if (shown == 0) sb.append("No clear turns on the bars loaded.\n");
+            sb.append("\nHow to read it: a bounce or rejection on heavy volume is a price "
+                    + "somebody defended, so it matters more next time. One on light volume "
+                    + "is just a pause and is more likely to be tested again or broken. "
+                    + "Heavy means 1.5\u00d7 normal or more, light 0.75\u00d7 or less. On "
+                    + "intraday charts normal is the same time of day on earlier days, so "
+                    + "the busy open and close aren't flagged every day. On the chart: B is "
+                    + "a bounce, R a rejection, V a VWAP test, H a very heavy bar; solid "
+                    + "tags are heavy volume, outlined ones light. Regular hours only.");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(symbol + "  " + MarketData.BAR_LABELS[st.bar] + " volume read")
+                .setMessage(sb.toString()).setPositiveButton("Close", null).show();
+    }
+
     /** Works out the rating at each recent bar for the panel under the chart. */
     private void loadRateLine() {
         if (!st.showRateLine || st.n() < 60) return;
@@ -480,7 +545,8 @@ public class FullChartActivity extends Activity {
                 (st.showRate ? "Hide" : "Show") + " the rating strip",
                 "Scan my watchlist for the best setups",
                 "Alert me when this rating flips",
-                "Weights: what counts for how much"};
+                "Weights: what counts for how much",
+                "Volume read: bounces and rejections on heavy or light volume"};
         new AlertDialog.Builder(this).setTitle(symbol + "  setup rating")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
@@ -531,6 +597,9 @@ public class FullChartActivity extends Activity {
                                 break;
                             case 7:
                                 RateTools.alert(FullChartActivity.this, symbol, null);
+                                break;
+                            case 9:
+                                showVolRead();
                                 break;
                             default:
                                 RateTools.weights(FullChartActivity.this, new Runnable() {
@@ -943,6 +1012,7 @@ public class FullChartActivity extends Activity {
         st.clamp();
         st.rateHist = null;
         loadRateLine();
+        loadVolRead();
         paintTitle();
         paintTrades();
         status("Replay: the candles after this one are hidden. Next shows one more. Trades "
@@ -998,6 +1068,7 @@ public class FullChartActivity extends Activity {
         st.clamp();
         if (st.cross >= 0) st.cross = -1;
         loadRateLine();
+        loadVolRead();
         paintTitle();
         if (!ev.isEmpty()) {
             Paper.save(this, rbook);
@@ -1453,6 +1524,7 @@ public class FullChartActivity extends Activity {
         loadExtQuote();
         loadBench();
         loadRateLine();
+        loadVolRead();
     }
 
     /** The newest extended-hours quote for this ticker, or null. */

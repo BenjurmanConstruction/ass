@@ -979,4 +979,167 @@ final class TheoryX {
         }
         return p;
     }
+
+    // ------------------------------------------------------------------ crowd mood
+
+    /** One ingredient of the mood meter, 0 (fear) to 100 (greed). */
+    static final class Gauge {
+        String name = "", text = "";
+        int value;
+    }
+
+    /**
+     * The app's own crowd-mood meter: 0 is extreme fear, 100 is extreme greed. It asks how
+     * the crowd is behaving, which is a different question from where the market is going:
+     * extremes tend to mark turning points the other way.
+     */
+    static final class Mood {
+        boolean ok;
+        int value;
+        String label = "";
+        final List<Gauge> parts = new ArrayList<>();
+        /** The price-based ingredients alone, now and in the past (-1 if unknown). */
+        int core = -1, weekAgo = -1, monthAgo = -1;
+    }
+
+    static final String[] MOOD = {"Extreme fear", "Fear", "Neutral", "Greed", "Extreme greed"};
+
+    static int moodBand(int v) {
+        return v < 25 ? 0 : v < 45 ? 1 : v <= 55 ? 2 : v <= 75 ? 3 : 4;
+    }
+
+    /** Where x sits between fear (the value that scores 0) and greed (scores 100). */
+    private static int scale(double x, double fear, double greed) {
+        double t = (x - fear) / (greed - fear);
+        return (int) Math.round(Math.max(0, Math.min(1, t)) * 100);
+    }
+
+    private static void gauge(Mood m, String name, int value, String text) {
+        Gauge g = new Gauge();
+        g.name = name;
+        g.value = value;
+        g.text = text;
+        m.parts.add(g);
+    }
+
+    private static boolean has(MarketData.Series s, int bars) {
+        return s != null && s.ok() && s.values.length >= bars;
+    }
+
+    /**
+     * Builds the meter from whatever loaded. Up to eight ingredients, each 0 to 100, averaged:
+     * momentum, breadth, new highs against new lows, the VIX against its own average,
+     * options (puts against calls), junk-bond demand, stocks against safe bonds, and
+     * Bitcoin. With deep set, also rebuilds the price-based ones a week and a month back.
+     */
+    static Mood mood(Theory.In in, boolean deep) {
+        Mood m = new Mood();
+        int coreSum = 0, coreN = 0;
+        MarketData.Series spx = in.index[0];
+        if (has(spx, 130)) {
+            double avg = FullChart.sma(spx.values, 125)[spx.values.length - 1];
+            double gap = (spx.values[spx.values.length - 1] / avg - 1) * 100;
+            int v = scale(gap, -6, 8);
+            gauge(m, "Momentum", v, f("The S&P is %.1f%% %s its 125-day average", Math.abs(gap),
+                    gap >= 0 ? "above" : "below"));
+            coreSum += v;
+            coreN++;
+        }
+        if (in.wide != null) {
+            int n = 0, over = 0, hi = 0, lo = 0;
+            for (double[] c : in.wide) {
+                if (c == null || c.length < 52) continue;
+                int k = c.length;
+                double s50 = 0, max = -Double.MAX_VALUE, min = Double.MAX_VALUE;
+                for (int i = k - 50; i < k; i++) s50 += c[i];
+                for (double x : c) {
+                    max = Math.max(max, x);
+                    min = Math.min(min, x);
+                }
+                n++;
+                if (c[k - 1] > s50 / 50) over++;
+                if (c[k - 1] >= max) hi++;
+                if (c[k - 1] <= min) lo++;
+            }
+            if (n >= 40) {
+                double pct = 100.0 * over / n;
+                gauge(m, "Breadth", scale(pct, 15, 85), f("%.0f%% of S&P stocks are above "
+                        + "their 50-day average", pct));
+                gauge(m, "New highs against new lows", scale(100.0 * (hi - lo) / n, -8, 8),
+                        hi + " stocks at a three-month high, " + lo + " at a three-month low");
+            }
+        }
+        if (has(in.vix, 55)) {
+            double v = in.vix.values[in.vix.values.length - 1];
+            double avg = FullChart.sma(in.vix.values, 50)[in.vix.values.length - 1];
+            int val = (scale(v / avg, 1.35, 0.75) + scale(v, 30, 12)) / 2;
+            gauge(m, "Volatility", val, f("VIX %.1f against a 50-day average of %.1f", v, avg));
+            coreSum += val;
+            coreN++;
+        }
+        if (in.opt != null && in.opt.ok && in.opt.callVol > 0) {
+            double pc = in.opt.putVol / in.opt.callVol;
+            gauge(m, "Options", scale(pc, 1.9, 0.8), f("%.2f puts traded for every call on "
+                    + "SPY", pc));
+        }
+        if (has(in.hyg, 22) && has(in.lqd, 22)) {
+            double rel = pct(in.hyg, 21) - pct(in.lqd, 21);
+            int v = scale(rel, -2, 2);
+            gauge(m, "Junk-bond demand", v, f("Junk bonds are %s safe bonds by %.1f%% this "
+                    + "month", rel >= 0 ? "beating" : "lagging", Math.abs(rel)));
+            coreSum += v;
+            coreN++;
+        }
+        if (has(in.spy, 22) && has(in.tlt, 22)) {
+            double rel = pct(in.spy, 21) - pct(in.tlt, 21);
+            int v = scale(rel, -6, 6);
+            gauge(m, "Stocks against safe bonds", v, f("Stocks are %s long Treasuries by "
+                    + "%.1f%% this month", rel >= 0 ? "beating" : "lagging", Math.abs(rel)));
+            coreSum += v;
+            coreN++;
+        }
+        if (has(in.btc, 22)) {
+            double ch = pct(in.btc, 21);
+            int v = scale(ch, -25, 25);
+            gauge(m, "Speculation (Bitcoin)", v, f("Bitcoin %+.0f%% this month", ch));
+            coreSum += v;
+            coreN++;
+        }
+        if (m.parts.size() < 3) return m;
+        int sum = 0;
+        for (Gauge g : m.parts) sum += g.value;
+        m.value = Math.round(sum / (float) m.parts.size());
+        m.label = MOOD[moodBand(m.value)];
+        m.core = coreN == 0 ? -1 : Math.round(coreSum / (float) coreN);
+        m.ok = true;
+        if (deep && has(spx, 260)) {
+            int n = spx.values.length;
+            Mood w = mood(Theory.asOf(in, n - 6), false), mo = mood(Theory.asOf(in, n - 22), false);
+            m.weekAgo = w.core;
+            m.monthAgo = mo.core;
+        }
+        return m;
+    }
+
+    /** What the meter's reading has usually meant, in a sentence. */
+    static String moodMeans(Mood m) {
+        if (m == null || !m.ok) return "";
+        switch (moodBand(m.value)) {
+            case 0:
+                return "The crowd is scared. Readings this low have historically been "
+                        + "better for buyers than for sellers, though fear can stay for weeks.";
+            case 1:
+                return "The crowd is nervous. Not an extreme, but dips get sold faster "
+                        + "when people are already uneasy.";
+            case 2:
+                return "No strong mood either way.";
+            case 3:
+                return "The crowd is confident. That's normal in an uptrend and not a "
+                        + "warning by itself.";
+            default:
+                return "The crowd is all in. Readings this high don't end rallies on their "
+                        + "own, but there are few buyers left to surprise, so it's a poor "
+                        + "time to chase.";
+        }
+    }
 }

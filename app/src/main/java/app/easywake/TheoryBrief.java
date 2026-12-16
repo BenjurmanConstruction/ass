@@ -86,6 +86,10 @@ final class TheoryBrief {
                 text.append("\n").append(x);
             }
         }
+        if (out.mood.ok) {
+            text.append("\nCrowd mood ").append(out.mood.value).append(" of 100: ")
+                    .append(out.mood.label.toLowerCase(java.util.Locale.US)).append('.');
+        }
         PendingIntent open = PendingIntent.getActivity(c, CODE + 2,
                 new Intent(c, TheoryActivity.class),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

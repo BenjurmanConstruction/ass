@@ -337,6 +337,45 @@ public class TTheoryX {
         check("a meeting tomorrow adds a caution", fo.careful.size() == 1);
         check("no futures, no part", TheoryX.fed(null, eff, fm, 0, fo) == null);
 
+        // Crowd mood
+        Theory.In calm = TTheory.world(0.12, 12, 15);
+        calm.tlt = TTheory.daily(90, 90, 0.1, 320, -0.02);
+        calm.btc = TTheory.daily(3, 60000, 100, 320, 0.8);
+        calm.wide = upAll;
+        calm.opt = opt;
+        TheoryX.Mood greedy = TheoryX.mood(calm, true);
+        System.out.println("      greed: " + greedy.value + " " + greedy.label + " core "
+                + greedy.core + " week " + greedy.weekAgo + " month " + greedy.monthAgo
+                + " parts " + greedy.parts.size());
+        check("a calm, broad rally reads as greed", greedy.ok && greedy.value >= 70
+                && TheoryX.moodBand(greedy.value) >= 3);
+        check("eight ingredients when everything loads", greedy.parts.size() == 8);
+        check("past readings are rebuilt", greedy.weekAgo >= 0 && greedy.monthAgo >= 0);
+        Theory.In scared = TTheory.world(-0.12, 34, 30);
+        scared.tlt = TTheory.daily(90, 90, 0.1, 320, 0.1);
+        scared.btc = TTheory.daily(3, 60000, 100, 320, -0.8);
+        scared.wide = downAll;
+        TheoryX.Mood fearful = TheoryX.mood(scared, false);
+        System.out.println("      fear: " + fearful.value + " " + fearful.label);
+        check("a broad sell-off with a high VIX reads as extreme fear", fearful.ok
+                && fearful.value < 25 && fearful.label.equals("Extreme fear"));
+        check("not asked for history, none given", fearful.weekAgo == -1);
+        check("too little data: no meter", !TheoryX.mood(new Theory.In(), false).ok);
+        check("bands", TheoryX.moodBand(0) == 0 && TheoryX.moodBand(24) == 0
+                && TheoryX.moodBand(25) == 1 && TheoryX.moodBand(50) == 2
+                && TheoryX.moodBand(56) == 3 && TheoryX.moodBand(76) == 4);
+        check("each band has its own sentence", !TheoryX.moodMeans(greedy).isEmpty()
+                && !TheoryX.moodMeans(fearful).equals(TheoryX.moodMeans(greedy))
+                && TheoryX.moodMeans(new TheoryX.Mood()).isEmpty());
+        check("the mood rides along with a reading but not in its scores",
+                Theory.read(calm).mood.ok && Theory.read(calm).mood.value == greedy.value);
+        Rating.Track[][] rec = Theory.records(calm, 60);
+        check("mood gets its own track record with fear-to-greed bands", rec.length == 3
+                && rec[2][0].name.equals("Extreme fear") && rec[2][5].count > 0);
+        String moodOdds = Theory.oddsFor(rec[2], TheoryX.moodBand(greedy.core), 20);
+        System.out.println("      " + moodOdds);
+        check("mood odds read as a sentence", moodOdds.contains("S&P was higher"));
+
         Theory.setTuning("2,0.5,junk");
         check("tuning text is read and bounded", Theory.MULT[0] == 2 && Theory.MULT[1] == 0.5
                 && Theory.MULT[2] == 1);

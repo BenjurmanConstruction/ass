@@ -29,7 +29,7 @@ final class Theory {
         MarketData.Series[] index = new MarketData.Series[INDEX.length];
         MarketData.Series[] sector = new MarketData.Series[SECTOR.length];
         MarketData.Series[] mega = new MarketData.Series[MEGA.length];
-        MarketData.Series vix, vix3m, spy, rsp, hyg, lqd, tnx, dxy;
+        MarketData.Series vix, vix3m, spy, rsp, hyg, lqd, tnx, dxy, tlt;
         /** SPY 5-minute bars over the last few days, pre-market and after-hours included. */
         MarketData.Series tape;
         /** S&P and Nasdaq futures, 5-minute bars, for the move since the 4 PM close. */
@@ -169,6 +169,8 @@ final class Theory {
         int agree, agreeOf, against;
         /** +1 fear and breadth are washed out together, -1 everything is overheated. */
         int extreme;
+        /** The crowd-mood meter (0 fear to 100 greed); never part of the scores. */
+        TheoryX.Mood mood = new TheoryX.Mood();
         /** One sentence putting the three scores together. */
         String take = "";
         /** The three scores on one line. */
@@ -815,6 +817,7 @@ final class Theory {
                     .append(Rating.label(out.scores[h]).toLowerCase(Locale.US)).append(' ')
                     .append(Rating.signed(out.scores[h]));
         }
+        if (in.live) out.mood = TheoryX.mood(in, true);
         out.three = head.toString();
         out.headline = head + ". " + out.regime + ". " + out.day + ".";
         out.ok = true;
@@ -1144,6 +1147,7 @@ final class Theory {
         o.gold = upTo(in.gold, t);
         o.copper = upTo(in.copper, t);
         o.btc = upTo(in.btc, t);
+        o.tlt = upTo(in.tlt, t);
         return o;
     }
 
@@ -1154,7 +1158,13 @@ final class Theory {
      */
     static String odds(Rating.Track[] t, int score, int ahead) {
         if (t == null || t.length == 0 || score == NONE) return "";
-        Rating.Track all = t[t.length - 1], mine = t[Rating.band(score)];
+        return oddsFor(t, Rating.band(score), ahead);
+    }
+
+    /** The same for a band picked by the caller (the mood meter has its own bands). */
+    static String oddsFor(Rating.Track[] t, int band, int ahead) {
+        if (t == null || t.length == 0 || band < 0 || band >= t.length - 1) return "";
+        Rating.Track all = t[t.length - 1], mine = t[band];
         if (all.count < 40) return "";
         String span = ahead == 1 ? "the next day" : ahead + " trading days later";
         if (mine.count < 8) {
@@ -1169,36 +1179,43 @@ final class Theory {
     }
 
     /**
-     * Both track records in one pass over the last days trading days: {this week's score
-     * against 5 days ahead, the big picture against 20 days ahead}.
+     * The track records in one pass over the last days trading days: {this week's score
+     * against 5 days ahead, the big picture against 20 days ahead, the crowd mood (its
+     * price-based ingredients, bands from extreme fear to extreme greed) against 20 days}.
      */
     static Rating.Track[][] records(In in, int days) {
-        int[] ahead = {5, 20}, hz = {WEEK, BIG};
-        Rating.Track[][] t = new Rating.Track[2][Rating.BANDS.length + 1];
-        double[][] sum = new double[2][Rating.BANDS.length + 1];
-        for (int j = 0; j < 2; j++) {
+        int[] ahead = {5, 20, 20}, hz = {WEEK, BIG, -1};
+        Rating.Track[][] t = new Rating.Track[3][Rating.BANDS.length + 1];
+        double[][] sum = new double[3][Rating.BANDS.length + 1];
+        for (int j = 0; j < 3; j++) {
             for (int i = 0; i < t[j].length; i++) {
                 t[j][i] = new Rating.Track();
-                t[j][i].name = i < Rating.BANDS.length ? Rating.BANDS[i] : "Any day (baseline)";
+                t[j][i].name = i >= Rating.BANDS.length ? "Any day (baseline)"
+                        : j == 2 ? TheoryX.MOOD[i] : Rating.BANDS[i];
             }
         }
         MarketData.Series s = in.index[0];
         if (!has(s, 260)) return t;
         int n = s.values.length;
         for (int k = Math.max(215, n - 5 - days); k < n - 5; k++) {
-            Out o = read(asOf(in, k));
+            In past = asOf(in, k);
+            Out o = read(past);
             if (!o.ok) continue;
-            for (int j = 0; j < 2; j++) {
-                if (k + ahead[j] >= n || o.scores[hz[j]] == NONE) continue;
+            TheoryX.Mood md = TheoryX.mood(past, false);
+            for (int j = 0; j < 3; j++) {
+                if (k + ahead[j] >= n) continue;
+                if (j < 2 ? o.scores[hz[j]] == NONE : md.core < 0) continue;
                 double move = (s.values[k + ahead[j]] / s.values[k] - 1) * 100;
-                for (int b : new int[]{Rating.band(o.scores[hz[j]]), Rating.BANDS.length}) {
+                // The mood's bands run fear to greed; the baseline is always the last slot.
+                int band = j < 2 ? Rating.band(o.scores[hz[j]]) : TheoryX.moodBand(md.core);
+                for (int b : new int[]{band, Rating.BANDS.length}) {
                     t[j][b].count++;
                     if (move > 0) t[j][b].up++;
                     sum[j][b] += move;
                 }
             }
         }
-        for (int j = 0; j < 2; j++) {
+        for (int j = 0; j < 3; j++) {
             for (int i = 0; i < t[j].length; i++) {
                 t[j][i].avg = t[j][i].count == 0 ? 0 : sum[j][i] / t[j][i].count;
             }

@@ -109,7 +109,7 @@ final class TheoryData {
         });
         final long now = in.now;
         // Oil, gold, copper, Bitcoin, and the overseas indexes.
-        String[] more = {"CL=F", "GC=F", "HG=F", "BTC-USD"};
+        String[] more = {"CL=F", "GC=F", "HG=F", "BTC-USD", "TLT"};
         for (int i = 0; i < more.length; i++) {
             final int k = i;
             daily(pool, more[i], new Put() {
@@ -118,7 +118,8 @@ final class TheoryData {
                     if (k == 0) in.oil = s;
                     else if (k == 1) in.gold = s;
                     else if (k == 2) in.copper = s;
-                    else in.btc = s;
+                    else if (k == 3) in.btc = s;
+                    else in.tlt = s;
                 }
             });
         }
@@ -330,7 +331,9 @@ final class TheoryData {
         }
         Prefs.putString(c, LAST, now + "\t" + out.score + "\t" + out.regime + "\t" + out.day
                 + "\t" + firstPlay.replace('\t', ' ').replace('\n', ' ') + "\t"
-                + out.three.replace('\t', ' ') + "\t" + out.take.replace('\t', ' '));
+                + out.three.replace('\t', ' ') + "\t" + out.take.replace('\t', ' ') + "\t"
+                + (out.mood.ok ? "Crowd mood " + out.mood.value + " of 100: "
+                + out.mood.label.toLowerCase(java.util.Locale.US) : ""));
         Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("America/New_York"));
         cal.setTimeInMillis(now);
         int dow = cal.get(Calendar.DAY_OF_WEEK);

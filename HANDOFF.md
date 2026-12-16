@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v70**.
+- Latest release: **v71**.
 
 ## Standing rules
 
@@ -803,6 +803,23 @@ counted breadth five times, read extremes as "more bearish", and shifted when a 
   page card, morning brief). Saved-summary line gained two fields at the end; old ones still
   parse.
 - Tests: `TTheory` 51 checks (bucket double-counting, a failed feed, washout, odds).
+
+## v71: crowd mood meter
+
+- `TheoryX.mood(in, deep)`: the app's own 0 (extreme fear) to 100 (extreme greed) meter.
+  Up to eight ingredients, each scaled 0-100 and averaged: S&P against its 125-day average,
+  share of S&P stocks over their 50-day, three-month highs minus lows, VIX against its
+  50-day and its level, SPY put/call volume, junk against safe bonds (HYG vs LQD), stocks
+  against long Treasuries (SPY vs new `TLT` download), Bitcoin's month. Needs three or more.
+- Deliberately **not** in the three scores: it measures the crowd, and matters at extremes.
+- `Mood.core` is the price-based subset (momentum, VIX, junk, bonds, Bitcoin), which can be
+  rebuilt for the past: shown for a week and a month ago, and `Theory.records` now returns a
+  third track record (mood band against the S&P 20 days later) for the odds line.
+- Screen: a "Crowd mood" card with a half-circle dial (`TheoryActivity.MoodDial`), what the
+  reading has usually meant, the past readings, odds, and each ingredient. Also one line on
+  the front-page card and in the morning brief.
+- Not copied from anyone's index, and no outside sentiment index is downloaded (no public
+  feed for the well-known one).
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

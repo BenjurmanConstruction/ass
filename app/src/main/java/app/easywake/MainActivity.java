@@ -260,6 +260,9 @@ public class MainActivity extends Activity {
         if (three && !f[6].isEmpty()) {
             theory.addView(Ui.text(this, f[6], 12, Ui.SUB), Ui.full(this, 4));
         }
+        if (f.length >= 8 && !f[7].isEmpty()) {
+            theory.addView(Ui.text(this, f[7], 12, Ui.SUB), Ui.full(this, 2));
+        }
         if (!f[4].isEmpty()) {
             TextView play = Ui.text(this, f[4], 12, Ui.SUB);
             play.setMaxLines(3);

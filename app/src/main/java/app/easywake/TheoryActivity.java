@@ -27,8 +27,50 @@ public class TheoryActivity extends Activity {
     private Theory.Out out;
     private String note = "";
     private boolean busy, visible, oddsBusy;
-    private TextView oddsView;
-    private String oddsText = "";
+    private TextView oddsView, moodOddsView;
+    private String oddsText = "", moodOdds = "";
+
+    /** A half-circle dial, red on the fear side to green on the greed side, with a needle. */
+    private static final class MoodDial extends View {
+        private final int value;
+        private final android.graphics.Paint paint = new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF box = new android.graphics.RectF();
+
+        MoodDial(android.content.Context c, int value) {
+            super(c);
+            this.value = Math.max(0, Math.min(100, value));
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            float d = getResources().getDisplayMetrics().density;
+            float w = getWidth(), h = getHeight(), thick = 18 * d;
+            float r = Math.min(w / 2 - thick, h - thick - 10 * d);
+            float cx = w / 2, cy = h - 10 * d;
+            box.set(cx - r, cy - r, cx + r, cy + r);
+            int[] ends = {25, 45, 56, 76, 100};
+            int[] cols = {0xFFE03B3B, 0xFFE0823B, 0xFF6E7681, 0xFF7BC47F, 0xFF1FB35A};
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(thick);
+            int from = 0;
+            for (int i = 0; i < ends.length; i++) {
+                paint.setColor(cols[i]);
+                cv.drawArc(box, 180 + from * 1.8f + 0.6f, (ends[i] - from) * 1.8f - 1.2f, false,
+                        paint);
+                from = ends[i];
+            }
+            double ang = Math.toRadians(180 + value * 1.8);
+            paint.setColor(Ui.TEXT);
+            paint.setStrokeWidth(3.5f * d);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            cv.drawLine(cx, cy, cx + (float) Math.cos(ang) * (r - thick * 0.2f),
+                    cy + (float) Math.sin(ang) * (r - thick * 0.2f), paint);
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            cv.drawCircle(cx, cy, 6 * d, paint);
+            paint.setStrokeCap(android.graphics.Paint.Cap.BUTT);
+        }
+    }
 
     /** Rebuilds the past year once a day to say what followed days that scored like this. */
     private void loadOdds() {
@@ -42,6 +84,8 @@ public class TheoryActivity extends Activity {
                 final String week = t == null ? "" : Theory.odds(t[0],
                         now.scores[Theory.WEEK], 5);
                 final String big = t == null ? "" : Theory.odds(t[1], now.scores[Theory.BIG], 20);
+                final String md = t == null || !now.mood.ok || now.mood.core < 0 ? ""
+                        : Theory.oddsFor(t[2], TheoryX.moodBand(now.mood.core), 20);
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -51,6 +95,9 @@ public class TheoryActivity extends Activity {
                                 : (week.isEmpty() ? "" : "This week's score: " + week)
                                 + (big.isEmpty() ? "" : "\n\nBig picture: " + big);
                         if (oddsView != null) oddsView.setText(oddsText);
+                        moodOdds = md.isEmpty() ? "" : "When prices alone read like this: "
+                                + md.replace("that scored like this", "with this mood");
+                        if (moodOddsView != null) moodOddsView.setText(moodOdds);
                     }
                 });
             }
@@ -108,7 +155,10 @@ public class TheoryActivity extends Activity {
                     public void run() {
                         busy = false;
                         if (o.ok) {
-                            if (out != o) oddsText = "";
+                            if (out != o) {
+                                oddsText = "";
+                                moodOdds = "";
+                            }
                             out = o;
                             note = "";
                         } else {
@@ -228,6 +278,48 @@ public class TheoryActivity extends Activity {
         if (age < 86400000L) {
             top.addView(Ui.text(this, "Read at " + DateFormat.getTimeFormat(this).format(
                     new Date(System.currentTimeMillis() - age)), 11, Ui.SUB), Ui.full(this, 10));
+        }
+
+        if (out.mood.ok) {
+            TheoryX.Mood md = out.mood;
+            LinearLayout mc = card("CROWD MOOD");
+            MoodDial dial = new MoodDial(this, md.value);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(Ui.dp(this, 250),
+                    Ui.dp(this, 150));
+            dl.gravity = Gravity.CENTER_HORIZONTAL;
+            dl.topMargin = Ui.dp(this, 8);
+            mc.addView(dial, dl);
+            int band = TheoryX.moodBand(md.value);
+            TextView lab = Ui.text(this, md.value + "  \u00b7  " + md.label, 20,
+                    band <= 1 ? MarketData.DOWN : band >= 3 ? MarketData.UP : Ui.TEXT);
+            lab.setTypeface(Ui.medium());
+            lab.setGravity(Gravity.CENTER);
+            mc.addView(lab, Ui.full(this, 0));
+            mc.addView(Ui.text(this, "0 is extreme fear, 100 is extreme greed. The app's own "
+                    + "meter, built from " + md.parts.size() + " things it already loads.", 11,
+                    Ui.SUB), Ui.full(this, 4));
+            mc.addView(Ui.text(this, TheoryX.moodMeans(md), 14, Ui.TEXT), Ui.full(this, 10));
+            if (md.weekAgo >= 0 && md.monthAgo >= 0 && md.core >= 0) {
+                mc.addView(Ui.text(this, "From prices alone it reads " + md.core
+                        + " now, against " + md.weekAgo + " a week ago and " + md.monthAgo
+                        + " a month ago.", 13, Ui.SUB), Ui.full(this, 8));
+            }
+            moodOddsView = Ui.text(this, moodOdds, 13, Ui.SUB);
+            mc.addView(moodOddsView, Ui.full(this, moodOdds.isEmpty() ? 0 : 8));
+            for (TheoryX.Gauge g : md.parts) {
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.addView(Ui.text(this, g.name, 14, Ui.TEXT),
+                        new LinearLayout.LayoutParams(0, -2, 1));
+                int gb = TheoryX.moodBand(g.value);
+                row.addView(Ui.text(this, String.valueOf(g.value), 15, gb <= 1
+                        ? MarketData.DOWN : gb >= 3 ? MarketData.UP : Ui.SUB));
+                mc.addView(row, Ui.full(this, 10));
+                mc.addView(Ui.text(this, g.text, 12, Ui.SUB), Ui.full(this, 1));
+            }
+            mc.addView(Ui.text(this, "This is about how the crowd is behaving, not where the "
+                    + "market is going, so it isn't part of the three scores. It matters "
+                    + "most at the extremes.", 11, Ui.SUB), Ui.full(this, 10));
         }
 
         LinearLayout play = card("HOW THIS KIND OF MARKET IS USUALLY TRADED");

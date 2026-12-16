@@ -219,10 +219,45 @@ public class PegsActivity extends Activity {
             return;
         }
         if (balls <= 0) {
-            gameOver();
+            outOfBalls();
             return;
         }
         paint();
+    }
+
+    /**
+     * Out of balls with red pegs still up: the map doesn't have to be cleared to move on.
+     * Carry on to the next map with the score so far, or stop here and bank it.
+     */
+    private void outOfBalls() {
+        if (isFinishing()) {
+            gameOver();
+            return;
+        }
+        final int left = board.goldLeft();
+        new AlertDialog.Builder(this)
+                .setTitle("Out of balls")
+                .setMessage(String.format(Locale.US, "%d red peg%s left on this map.\nScore "
+                        + "so far: %,d\n\nMove on to the next map and keep your score, or "
+                        + "finish here and bank it. Clearing a map still pays a bonus for "
+                        + "every ball left.", left, left == 1 ? "" : "s", score))
+                .setCancelable(false)
+                .setPositiveButton("Next map", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        level++;
+                        balls = BALLS;
+                        board.build(level);
+                        paint();
+                    }
+                })
+                .setNegativeButton("Finish", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        gameOver();
+                    }
+                })
+                .show();
     }
 
     private void gameOver() {
@@ -249,7 +284,7 @@ public class PegsActivity extends Activity {
         paint();
         if (isFinishing()) return;
         new AlertDialog.Builder(this)
-                .setTitle("Out of balls")
+                .setTitle("Game over")
                 .setMessage(msg)
                 .setCancelable(false)
                 .setPositiveButton("Play again", new DialogInterface.OnClickListener() {
@@ -293,7 +328,8 @@ public class PegsActivity extends Activity {
                         + "Hold an arrow and the aim swings faster the longer you hold; tap "
                         + "it for a fine nudge, or just touch the board where you want to "
                         + "aim.\n\n"
-                        + "You get " + BALLS + " balls a level, and each ball left over "
+                        + "You get " + BALLS + " balls a map. Run out and you can still move on to "
+                        + "the next map. Clear every red peg and each ball left over "
                         + "is worth 1,000. When the game ends you earn 1 Knowledge Point "
                         + "per 10,000 points, up to 25 a game and " + DAILY_KP + " a day.")
                 .setPositiveButton("Got it", null)

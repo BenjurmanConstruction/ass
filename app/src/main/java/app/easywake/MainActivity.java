@@ -81,6 +81,50 @@ public class MainActivity extends Activity {
         header.addView(menu, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
         root.addView(header, Ui.full(this, 0));
 
+        // If the app crashed last time, say so and keep the reason to pass on for fixing.
+        final String crash = CrashNote.read(this);
+        if (crash != null) {
+            final TextView note = Ui.text(this, "Easy Wake closed with an error last time. Tap "
+                    + "here to see the details, so they can be passed on and fixed.", 13,
+                    Ui.DANGER);
+            note.setBackground(Ui.ripple(this, Ui.card(this, 14), 14));
+            note.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+            note.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    new android.app.AlertDialog.Builder(MainActivity.this)
+                            .setTitle("What went wrong")
+                            .setMessage(crash)
+                            .setPositiveButton("Copy", new android.content.DialogInterface
+                                    .OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface d, int w) {
+                                    android.content.ClipboardManager cm =
+                                            (android.content.ClipboardManager) getSystemService(
+                                                    CLIPBOARD_SERVICE);
+                                    if (cm != null) {
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                                "Easy Wake error", crash));
+                                    }
+                                    android.widget.Toast.makeText(MainActivity.this, "Copied. "
+                                            + "Paste it to Claude.", android.widget.Toast
+                                            .LENGTH_LONG).show();
+                                }
+                            })
+                            .setNeutralButton("Clear it", new android.content.DialogInterface
+                                    .OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface d, int w) {
+                                    CrashNote.clear(MainActivity.this);
+                                    note.setVisibility(View.GONE);
+                                }
+                            })
+                            .setNegativeButton("Close", null).show();
+                }
+            });
+            root.addView(note, Ui.full(this, 10));
+        }
+
         // Today's weather for the chosen city. Tap to open the forecast.
         weather = Ui.text(this, "", 15, Ui.TEXT);
         weather.setBackground(Ui.ripple(this, Ui.card(this, 18), 18));

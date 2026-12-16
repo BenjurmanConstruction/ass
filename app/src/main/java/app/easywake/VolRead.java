@@ -107,7 +107,7 @@ final class VolRead {
             }
             rel[i] = v > 0 && !Double.isNaN(base) && base > 0 ? v / base : Double.NaN;
             run += v;
-            if (i >= 20) run -= s.volume[i - 20];
+            if (i >= 20 && i - 20 < s.volume.length) run -= s.volume[i - 20];
         }
         return rel;
     }
@@ -150,6 +150,16 @@ final class VolRead {
      * left out of the heavy-bar and VWAP notes (turns already need three finished bars).
      */
     static Out read(MarketData.Series s, boolean vwapOk, boolean liveLast) {
+        try {
+            return read0(s, vwapOk, liveLast);
+        } catch (Throwable t) {
+            Out o = new Out();
+            o.why = "The volume couldn't be read";
+            return o;
+        }
+    }
+
+    private static Out read0(MarketData.Series s, boolean vwapOk, boolean liveLast) {
         Out o = new Out();
         if (s == null || !s.ok() || s.hi.length != s.values.length) {
             o.why = "No data";

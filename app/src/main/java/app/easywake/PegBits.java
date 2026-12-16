@@ -718,8 +718,11 @@ final class PegBits {
         void studs() {
             float step = SPACING * 1.7f;
             int k = 0;
+            // Fully on the board, with room for the ball to slip between peg and wall, so
+            // nothing is cut off by the edge of the screen and nothing can trap the ball.
+            float inset = BALL_R * 2 * 1.15f + PEG_R;
             for (float y = top + 0.02f; y <= bottom; y += step / 2, k++) {
-                float x = k % 2 == 0 ? PEG_R * 0.35f : 1 - PEG_R * 0.35f;
+                float x = k % 2 == 0 ? inset : 1 - inset;
                 boolean clear = true;
                 for (Peg p : out) {
                     float room = clearance(p, x, y) - PEG_R;

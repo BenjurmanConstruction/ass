@@ -73,11 +73,12 @@ public class FullChartActivity extends Activity {
         st.bar = clampInt(savedBar, 0, MarketData.BAR_LABELS.length - 1);
         st.type = clampInt(Prefs.getInt(this, "fcType", FullChart.CANDLES), 0, 3);
         st.ind = Prefs.getInt(this, "fcInd", FullChart.VOL | FullChart.VWAP);
-        // The volume read is new: switch it on once, then leave the choice alone.
-        if (Prefs.getInt(this, "fcVolReadSeen", 0) == 0) {
-            st.ind |= FullChart.VOLREAD;
+        // The volume tags were in the way and the free feed's volume isn't good enough for
+        // them: switched off once for everyone. They can be put back from Indicators.
+        if (Prefs.getInt(this, "fcVolTagsOff", 0) == 0) {
+            st.ind &= ~FullChart.VOLREAD;
             Prefs.putInt(this, "fcInd", st.ind);
-            Prefs.putInt(this, "fcVolReadSeen", 1);
+            Prefs.putInt(this, "fcVolTagsOff", 1);
         }
         st.ext = Prefs.getInt(this, "fcExt", 1) == 1;
         st.topPad = 46 * d;
@@ -448,7 +449,15 @@ public class FullChartActivity extends Activity {
      */
     private VolRead.Out loadVolRead() {
         st.volEv = null;
+        st.turns = null;
         if (st.n() < 30) return null;
+        if ((st.ind & FullChart.TURNS) != 0) {
+            try {
+                st.turns = Turns.find(st.s);
+            } catch (Throwable t) {
+                st.turns = null;
+            }
+        }
         MarketData.Series reg = Rating.regularOnly(st.s);
         // On a live chart the newest bar is still filling in, so its volume isn't judged.
         int n = st.n();
@@ -473,6 +482,28 @@ public class FullChartActivity extends Activity {
         }
         st.volEv = out;
         return o;
+    }
+
+    /** What the turn arrows are and how they have done on this chart. */
+    private void showTurns() {
+        String rec = "";
+        try {
+            int[] sig = Turns.find(st.s);
+            rec = Turns.record(st.s, sig, 5) + "\n" + Turns.record(st.s, sig, 10);
+        } catch (Throwable t) {
+            rec = "The record couldn't be worked out for this chart.";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(symbol + "  " + MarketData.BAR_LABELS[st.bar] + " turn arrows")
+                .setMessage("A small green arrow under a candle marks a possible bottom, a red "
+                        + "one over a candle a possible top. They use price only, no volume. "
+                        + "An arrow needs all three on the same candle: price stretched 1.5 "
+                        + "candle-sizes or more from its 20 average, RSI past 35 or 65 and "
+                        + "turning back, and a close beyond the candle before. They're rare "
+                        + "on purpose, and they mark a possible turn, not a sure one.\n\n"
+                        + "ON THIS CHART, 5 CANDLES LATER, THEN 10\n" + rec
+                        + "\nTurn them off again from the Rating menu or Indicators.")
+                .setPositiveButton("Close", null).show();
     }
 
     /** The volume read in words: the verdict, then the latest turns, newest first. */
@@ -580,7 +611,9 @@ public class FullChartActivity extends Activity {
                 "Scan my watchlist for the best setups",
                 "Alert me when this rating flips",
                 "Weights: what counts for how much",
-                "Volume read: bounces and rejections on heavy or light volume"};
+                "Volume read: bounces and rejections on heavy or light volume",
+                ((st.ind & FullChart.TURNS) != 0 ? "Hide" : "Show")
+                        + " turn arrows, and how they've done here"};
         new AlertDialog.Builder(this).setTitle(symbol + "  setup rating")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
@@ -634,6 +667,13 @@ public class FullChartActivity extends Activity {
                                 break;
                             case 9:
                                 showVolRead();
+                                break;
+                            case 10:
+                                st.ind ^= FullChart.TURNS;
+                                Prefs.putInt(FullChartActivity.this, "fcInd", st.ind);
+                                loadVolRead();
+                                chart.invalidate();
+                                if ((st.ind & FullChart.TURNS) != 0) showTurns();
                                 break;
                             default:
                                 RateTools.weights(FullChartActivity.this, new Runnable() {

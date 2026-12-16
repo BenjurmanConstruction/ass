@@ -35,7 +35,11 @@ final class TheoryData {
         pool.execute(new Runnable() {
             @Override
             public void run() {
-                into.put(MarketData.fetchInterval(symbol, "1d", "2y"));
+                try {
+                    into.put(MarketData.fetchInterval(symbol, "1d", "2y"));
+                } catch (Throwable t) {
+                    // Left out.
+                }
             }
         });
     }
@@ -184,7 +188,7 @@ final class TheoryData {
                             fr[k] = TheoryX.parseFred(TheoryX.FRED[k], MarketData.http(
                                     "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
                                             + TheoryX.FRED[k] + "&cosd=" + since));
-                        } catch (Exception e) {
+                        } catch (Throwable e) {
                             fr[k] = null;
                         }
                     }
@@ -196,7 +200,7 @@ final class TheoryData {
                     try {
                         forecasts = TheoryX.parseForecasts(MarketData.http(
                                 "https://nfs.faireconomy.media/ff_calendar_thisweek.json"));
-                    } catch (Exception e) {
+                    } catch (Throwable e) {
                         forecasts = null;
                     }
                 }
@@ -223,7 +227,7 @@ final class TheoryData {
                             f = TheoryX.parseFred(ids[k], MarketData.http(
                                     "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
                                             + ids[k] + "&cosd=" + from));
-                        } catch (Exception e) {
+                        } catch (Throwable e) {
                             // Left out.
                         }
                         if (k == 0) curve = f;
@@ -274,8 +278,16 @@ final class TheoryData {
         if (lastOut != null && now - lastAt < maxAgeMs) return lastOut;
         RateTools.init(c);
         Theory.setTuning(Prefs.getString(c, "theoryW"));
-        Theory.In in = fetch();
-        Theory.Out out = Theory.read(in);
+        Theory.In in;
+        Theory.Out out;
+        try {
+            in = fetch();
+            out = Theory.read(in);
+        } catch (Throwable t) {
+            out = new Theory.Out();
+            out.why = "The market couldn't be loaded this time. Try again in a minute.";
+            return out;
+        }
         if (out.ok) {
             lastIn = in;
             lastOut = out;
@@ -300,7 +312,11 @@ final class TheoryData {
         synchronized (RECORDS) {
             int day = Theory.ymd(in.now);
             if (records == null || recordsDay != day) {
-                records = Theory.records(in, 250);
+                try {
+                    records = Theory.records(in, 250);
+                } catch (Throwable t) {
+                    return null;
+                }
                 recordsDay = day;
             }
             return records;

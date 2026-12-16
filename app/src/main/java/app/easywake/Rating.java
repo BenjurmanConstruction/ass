@@ -383,6 +383,18 @@ final class Rating {
     /** The same, also weighing the last 20 bars against the market (bench, same timeframe). */
     static Result rate(MarketData.Series s, boolean intraday, MarketData.Series bench,
                        String benchName) {
+        try {
+            return rate0(s, intraday, bench, benchName);
+        } catch (Throwable t) {
+            // Odd data must never take the app down: say it couldn't be rated instead.
+            Result r = new Result();
+            r.why = "This chart couldn't be rated";
+            return r;
+        }
+    }
+
+    private static Result rate0(MarketData.Series s, boolean intraday, MarketData.Series bench,
+                                String benchName) {
         Result r = new Result();
         if (s == null || !s.ok() || s.hi.length != s.values.length) {
             r.why = "No data";
@@ -619,14 +631,9 @@ final class Rating {
 
         tally(r, 6, sum, possible);
         // ----- Volume at the turns: were the last bounce and rejection defended?
+        // Read for the levels below (heavy-volume turns make stronger zones), but kept out
+        // of the score: the free feed's intraday volume is too patchy to bet on.
         VolRead.Out vr = VolRead.read(s, intraday);
-        if (vr.ok && (vr.lastBounce != null || vr.lastReject != null)) {
-            possible += 8 * W[6];
-            sum += vr.lean / 100.0 * 8 * W[6];
-            r.up.addAll(vr.up);
-            r.down.addAll(vr.down);
-            r.notes.addAll(vr.notes);
-        }
 
         tally(r, 6, sum, possible);
         // ----- Divergence: price makes a new swing but RSI doesn't follow
@@ -936,10 +943,10 @@ final class Rating {
     static MarketData.Series window(MarketData.Series a, int from, int to) {
         MarketData.Series s = new MarketData.Series();
         s.values = java.util.Arrays.copyOfRange(a.values, from, to);
-        s.open = java.util.Arrays.copyOfRange(a.open, from, to);
-        s.hi = java.util.Arrays.copyOfRange(a.hi, from, to);
-        s.lo = java.util.Arrays.copyOfRange(a.lo, from, to);
-        s.volume = java.util.Arrays.copyOfRange(a.volume, from, to);
+        s.open = part(a.open, from, to);
+        s.hi = part(a.hi, from, to);
+        s.lo = part(a.lo, from, to);
+        s.volume = part(a.volume, from, to);
         s.times = java.util.Arrays.copyOfRange(a.times, from, to);
         s.last = s.values[s.values.length - 1];
         s.prev = a.prev;
@@ -948,6 +955,12 @@ final class Rating {
         s.sesStart = a.sesStart;
         s.sesEnd = a.sesEnd;
         return s;
+    }
+
+    /** copyOfRange that copes with an array shorter than the rest (pads with zeros). */
+    private static double[] part(double[] a, int from, int to) {
+        if (a == null || a.length < from) return new double[to - from];
+        return java.util.Arrays.copyOfRange(a, from, to);
     }
 
     static final int NONE = Integer.MIN_VALUE;

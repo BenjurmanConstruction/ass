@@ -32,10 +32,10 @@ final class FullChart {
     static final String[] TYPES = {"Candles", "Hollow candles", "Line", "Area"};
 
     static final int VOL = 1, VWAP = 2, MA9 = 4, MA20 = 8, MA50 = 16, MA200 = 32,
-            VOLREAD = 64;
+            VOLREAD = 64, TURNS = 128;
     static final String[] IND_NAMES = {"Volume", "VWAP", "MA 9", "MA 20", "MA 50", "MA 200",
-            "Volume at bounces and rejections"};
-    static final int[] IND_BITS = {VOL, VWAP, MA9, MA20, MA50, MA200, VOLREAD};
+            "Volume at bounces and rejections (tags)", "Turn arrows (price only)"};
+    static final int[] IND_BITS = {VOL, VWAP, MA9, MA20, MA50, MA200, VOLREAD, TURNS};
     /** Legend colors: soft, so the candles stay the loudest thing on screen. */
     static final int C_VWAP = 0xFFD9A066, C_MA9 = 0xFFD6CDA4, C_MA20 = 0xFF9DB8C9,
             C_MA50 = 0xFFB3A6C4, C_MA200 = 0xFFC2C8CF;
@@ -71,6 +71,8 @@ final class FullChart {
         int[] rateHist;
         /** Bounces, rejections and heavy bars with their volume, on this chart's own bars. */
         java.util.List<VolRead.Ev> volEv;
+        /** Turn arrows, one slot per bar on screen: +1 under a bar, -1 over it, 0 none. */
+        int[] turns;
         Rating.Result[] rates;
         /** The timeframe the rating scales down to (an index into Rating.TF). */
         int rateSel = Rating.DEFAULT_TF;
@@ -407,6 +409,24 @@ final class FullChart {
 
         // Volume at the turns: B under a bounce, R over a rejection, with the volume against
         // normal. Heavy-volume turns are solid, light ones hollow; ordinary ones a dot.
+        // Turn arrows: a small triangle under a possible bottom or over a possible top.
+        // No text, nothing else, so they stay out of the way.
+        if ((st.ind & TURNS) != 0 && st.turns != null) {
+            for (int i = i0; i <= i1 && i < st.turns.length && i < n; i++) {
+                if (st.turns[i] == 0) continue;
+                boolean up = st.turns[i] > 0;
+                float x = bx(st, i, xr, rightPad, sp);
+                float y = up ? py(s.lo[i], fMax, fMin, pTop, ph) + 7 * d
+                        : py(s.hi[i], fMax, fMin, pTop, ph) - 7 * d;
+                float sz = 4.5f * d;
+                // Three stacked bars make a triangle with the pen's rectangles.
+                for (int k = 0; k < 3; k++) {
+                    float half = sz * (k + 1) / 3f, ty = up ? y + k * 2 * d : y - k * 2 * d;
+                    p.rect(x - half, ty - d, x + half, ty + d, up ? UP : DOWN);
+                }
+            }
+        }
+
         if ((st.ind & VOLREAD) != 0 && st.volEv != null && sp >= 2.5f * d) {
             for (VolRead.Ev e : st.volEv) {
                 if (e.bar < i0 || e.bar > i1 || e.bar >= n) continue;

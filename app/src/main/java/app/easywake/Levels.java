@@ -63,6 +63,15 @@ final class Levels {
 
     /** rel: each bar's volume against normal from VolRead (may be null). vwap: NaN if none. */
     static Out read(MarketData.Series s, double atr, double m20, double vwap, double[] rel) {
+        try {
+            return read0(s, atr, m20, vwap, rel);
+        } catch (Throwable t) {
+            return new Out();
+        }
+    }
+
+    private static Out read0(MarketData.Series s, double atr, double m20, double vwap,
+                             double[] rel) {
         Out o = new Out();
         if (s == null || !s.ok() || s.hi.length != s.values.length || atr <= 0) return o;
         int n = s.values.length;

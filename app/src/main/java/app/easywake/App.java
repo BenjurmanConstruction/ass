@@ -11,6 +11,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         ctx = this;
+        CrashNote.install(this);
         Ui.loadTheme(this);
         MarketData.netOff = Prefs.getInt(this, "netOff", 0) == 1;
         Alerts.schedule(this);

@@ -717,6 +717,18 @@ final class Theory {
     // ------------------------------------------------------------------ the verdict
 
     static Out read(In in) {
+        try {
+            return read0(in);
+        } catch (Throwable t) {
+            // One bad feed must never take the app down.
+            Out out = new Out();
+            out.why = "The market couldn't be read this time (" + t.getClass().getSimpleName()
+                    + "). Try again in a minute.";
+            return out;
+        }
+    }
+
+    private static Out read0(In in) {
         Out out = new Out();
         Part[] both = trend(in, out);
         if (both == null) {
@@ -817,7 +829,13 @@ final class Theory {
                     .append(Rating.label(out.scores[h]).toLowerCase(Locale.US)).append(' ')
                     .append(Rating.signed(out.scores[h]));
         }
-        if (in.live) out.mood = TheoryX.mood(in, true);
+        if (in.live) {
+            try {
+                out.mood = TheoryX.mood(in, true);
+            } catch (Throwable t) {
+                out.mood = new TheoryX.Mood();
+            }
+        }
         out.three = head.toString();
         out.headline = head + ". " + out.regime + ". " + out.day + ".";
         out.ok = true;

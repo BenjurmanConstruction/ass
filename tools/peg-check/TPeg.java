@@ -59,7 +59,10 @@ public class TPeg {
                     if (p.kind == 2) green++;
                     if (p.kind == 3) purple++;
                     if (p.wall) studs++;
-                    if (!p.wall && (p.x < 0.03f || p.x > 0.97f)) outside = true;
+                    // Every piece, wall pegs included, sits wholly on the board.
+                    float edge = PegBits.PEG_R + 0.004f;
+                    if (p.x < edge || p.x > 1 - edge) outside = true;
+                    if (p.brick && (p.x2 < edge || p.x2 > 1 - edge)) outside = true;
                     if (p.y < 0.2f || p.y > h - 0.15f) outside = true;
                     for (int j = i + 1; j < pegs.size(); j++) {
                         PegBits.Peg q = pegs.get(j);
@@ -77,8 +80,8 @@ public class TPeg {
                 check(tag + ": 100 to 1100 pieces (" + pegs.size() + ")", pegs.size() >= 100
                         && pegs.size() <= 1100);
                 check(tag + ": nothing overlaps", !overlap);
-                check(tag + ": studs on the walls (" + studs + ")", h < 2.2f ? studs >= 10
-                        : studs >= 24);
+                check(tag + ": studs on the walls (" + studs + ")", h < 2.2f ? studs >= 5
+                        : studs >= 12);
                 check(tag + ": everything is on the board", !outside);
                 check(tag + ": separate shapes leave room for the ball", !squeeze);
                 check(tag + ": gold " + gold + ", green " + green + ", purple " + purple,

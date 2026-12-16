@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v74**.
+- Latest release: **v75**.
 
 ## Standing rules
 
@@ -892,6 +892,35 @@ counted breadth five times, read extremes as "more bearish", and shifted when a 
   over them went from 40% to 22% black and every peg has a dark rim instead.
 - `TPeg` now builds 39 levels at four heights (1056 checks). Unaimed shots light about 1.4
   red pegs each, so clearing a map with three balls takes aiming and free balls.
+
+## v75: volume tags off the chart, turn arrows, Peg Pop moves on, crash note
+
+Asked for: the B and R volume numbers were in the way and Yahoo's volume isn't good enough
+to trust; Peg Pop's side pegs were off the screen and maps were near impossible to clear
+("after 3 balls let me go to next map"); and the app closed with "this app has a bug".
+
+- **Volume tags**: switched off once for everyone (pref `fcVolTagsOff`); still in Indicators
+  if wanted. The volume read no longer counts toward the setup rating or its reasons
+  (it still marks heavy-volume zones inside `Levels`). The words version stays in the
+  Rating menu.
+- **Turn arrows** (`Turns.java`, pure, indicator bit `TURNS=128`, OFF by default): a small
+  triangle under a possible bottom or over a possible top, price only. Needs all three on one
+  bar: 1.5 ATR or more from the 20 average, RSI past 35/65 and turning, close beyond the
+  prior bar's high/low. Rating menu has show/hide plus how the arrows did on that chart 5 and
+  10 bars later. On random walks about 3 bars in 100 get one, and they have no edge there:
+  don't oversell them.
+- **Peg Pop**: wall pegs now sit fully on the board with a ball-wide gap to the wall
+  (`Builder.studs`, inset `BALL_R*2*1.15 + PEG_R`). Out of balls now asks "Next map" (keep
+  score, 3 fresh balls) or "Finish" (bank it) in `outOfBalls()`; clearing a map is a bonus,
+  not a must.
+- **Crash**: cause unknown (no report detail). `CrashNote` saves the stack trace of any
+  crash; the front page shows a red card next launch with Copy / Clear. Ask the user to paste
+  it. Hardened meanwhile: `Rating.rate`, `VolRead.read`, `Levels.read`, `Theory.read`,
+  `TheoryData.get/records` and the fetch tasks catch Throwable; `Rating.window` and
+  `VolRead.relVol` cope with a volume array shorter than the prices (was an
+  ArrayIndexOutOfBounds waiting to happen).
+- Checks: `tools/rating-check/TTurns` (new), TPeg now checks every piece is wholly on the
+  board. All other harnesses pass.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

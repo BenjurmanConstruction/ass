@@ -24,7 +24,7 @@ final class PegBits {
     /** Pull on the ball, in board widths per second squared. Lower is floatier. */
     static final float GRAVITY = 1.2f;
     /** How much of its speed the ball keeps when it bounces off a peg, and off a brick. */
-    static final float PEG_BOUNCE = 0.86f, BRICK_BOUNCE = 0.5f;
+    static final float PEG_BOUNCE = 0.86f, BRICK_BOUNCE = 0.78f;
     /** Length of one brick, end to end. */
     static final float BRICK_LEN = 0.062f * SIZE;
     /** Center-to-center spacing of packed pegs: leaves just room for the ball. */
@@ -36,7 +36,8 @@ final class PegBits {
     static final String[] BOARD_NAMES = {"Twin Slides", "Bullseye", "The Valley", "Heart",
             "Rolling Hills", "Spiral", "Switchback", "Star", "Gem", "Flower Patch", "Halo",
             "Rainbow", "Ripples", "Smiley", "Funnel", "Diamonds", "Pinwheel", "Checkers",
-            "Hourglass", "Crown"};
+            "Hourglass", "Crown", "Hexagons", "Triangles", "Boxes", "Octagon", "Shape Parade",
+            "Crosses"};
 
     private PegBits() {
     }
@@ -52,6 +53,8 @@ final class PegBits {
         int chain;
         /** Seconds left of the little swell a peg does when it's hit (drawing only). */
         float pop;
+        /** A stud sunk into a wall. */
+        boolean wall;
         boolean hit;
     }
 
@@ -135,9 +138,9 @@ final class PegBits {
                 // Bricks are softer than pegs. A gentle touch doesn't bounce at all, so
                 // the ball stays on a ramp and rolls along it.
                 float bounce = p.brick ? BRICK_BOUNCE : PEG_BOUNCE;
-                // Only bricks go dead under a gentle touch (that's what lets the ball roll
-                // down a ramp); a peg always kicks the ball back.
-                if (p.brick && -along < 0.2f) bounce = 0;
+                // A flat peg bounces the ball nearly as hard as a round one. Only a ball
+                // that is all but resting on it goes dead, so it can settle and roll off.
+                if (p.brick && -along < 0.07f) bounce = 0;
                 b.vx -= (1 + bounce) * along * nx;
                 b.vy -= (1 + bounce) * along * ny;
                 if (p.brick) {
@@ -157,24 +160,90 @@ final class PegBits {
     // ---------- boards ----------
 
     /** Builds a board into out (cleared first). h is the board's height in widths. */
+    /** Maps drawn as one design from the top of a tall map to the bottom. */
+    static final String[] MEGA_NAMES = {"The Snake", "Double Helix", "The Cascade",
+            "Pillars", "Chain of Rings", "Lightning", "Fish Scales", "The Garden",
+            "Honeycomb", "The Staircase"};
+
+    /** True for the levels that get a whole-map design: every third one. */
+    private static boolean mega(int lvl) {
+        return lvl % 3 == 0;
+    }
+
+    /** Which three patterns a zoned level stacks, top to bottom. */
+    private static int[] zones(int lvl) {
+        int n = BOARD_NAMES.length;
+        // Count only the zoned levels, so the whole-map ones don't skip patterns.
+        int k = lvl - 1 - lvl / 3;
+        return new int[]{k % n, (k + 7) % n, (k + 13) % n};
+    }
+
+    /**
+     * Builds a level into out (cleared first). h is the map's height in board widths. A
+     * tall map is either one design drawn top to bottom, or three patterns stacked in zones
+     * that are each about as tall as the board is wide, so every shape fills its zone. Both
+     * kinds get studs down the walls.
+     */
     static void build(int lvl, float h, Random rnd, List<Peg> out) {
         out.clear();
-        int n = BOARD_NAMES.length;
-        if (h >= 2.2f) {
-            // A tall map is two patterns, one above the other: the level's own on top and
-            // a different one underneath.
-            float cut = 0.24f + (h - 0.44f) * 0.5f;
-            pattern((lvl - 1) % n, new Builder(out, 0.24f, cut - 0.035f, 0));
-            pattern((lvl - 1 + 7) % n, new Builder(out, cut + 0.035f, h - 0.2f, 1000));
+        float top = 0.24f, bottom = h - 0.2f;
+        if (h < 2.2f) {
+            pattern((lvl - 1) % BOARD_NAMES.length, new Builder(out, top, bottom, 0));
+        } else if (mega(lvl)) {
+            megaPattern((lvl / 3 - 1) % MEGA_NAMES.length, new Builder(out, top, bottom, 0));
         } else {
-            pattern((lvl - 1) % n, new Builder(out, 0.24f, h - 0.2f, 0));
+            int[] z = zones(lvl);
+            float gap = 0.07f, each = (bottom - top - 2 * gap) / 3f;
+            for (int i = 0; i < 3; i++) {
+                float t = top + i * (each + gap);
+                pattern(z[i], new Builder(out, t, t + each, 1000 * i));
+            }
         }
+        new Builder(out, top, bottom, 9000).studs();
         colour(lvl, rnd, out);
     }
 
-    /** The name of the second pattern on a tall map. */
-    static String lowerName(int lvl) {
-        return BOARD_NAMES[(lvl - 1 + 7) % BOARD_NAMES.length];
+    /** What a level is called, for the line above the board. */
+    static String title(int lvl, float h) {
+        if (h < 2.2f) return BOARD_NAMES[(lvl - 1) % BOARD_NAMES.length];
+        if (mega(lvl)) return MEGA_NAMES[(lvl / 3 - 1) % MEGA_NAMES.length];
+        int[] z = zones(lvl);
+        return BOARD_NAMES[z[0]] + ", " + BOARD_NAMES[z[1]] + ", " + BOARD_NAMES[z[2]];
+    }
+
+    private static void megaPattern(int which, Builder bd) {
+        switch (which) {
+            case 0:
+                bd.snake();
+                break;
+            case 1:
+                bd.helix();
+                break;
+            case 2:
+                bd.cascade();
+                break;
+            case 3:
+                bd.pillars();
+                break;
+            case 4:
+                bd.ringChain();
+                break;
+            case 5:
+                bd.lightning();
+                break;
+            case 6:
+                bd.scales();
+                break;
+            case 7:
+                bd.garden();
+                break;
+            case 8:
+                bd.honeycomb();
+                break;
+            default:
+                bd.stairs();
+                break;
+        }
     }
 
     private static void pattern(int which, Builder bd) {
@@ -236,8 +305,26 @@ final class PegBits {
             case 18:
                 bd.hourglass();
                 break;
-            default:
+            case 19:
                 bd.crown();
+                break;
+            case 20:
+                bd.hexagons();
+                break;
+            case 21:
+                bd.triangles();
+                break;
+            case 22:
+                bd.boxes();
+                break;
+            case 23:
+                bd.octagon();
+                break;
+            case 24:
+                bd.parade();
+                break;
+            default:
+                bd.crosses();
                 break;
         }
     }
@@ -247,9 +334,11 @@ final class PegBits {
         List<Peg> pool = new ArrayList<>(out);
         java.util.Collections.shuffle(pool, rnd);
         // Bigger maps carry more pegs to clear and more second-ball pegs.
+        // A map is played with three balls, so there are only a few pegs to clear and they
+        // have to be hunted; more of them as the levels go up.
         boolean big = out.size() > 330;
-        int gold = Math.min(pool.size() - 6, Math.min(big ? 36 : 25, (big ? 26 : 18) + lvl));
-        int wantGreen = big ? 4 : 2;
+        int gold = Math.min(pool.size() - 6, Math.min(12, 6 + lvl / 3));
+        int wantGreen = big ? 5 : 2;
         for (int i = 0; i < gold; i++) pool.get(i).kind = 1;
         int greens = 0;
         for (int i = gold; i < pool.size() && greens < wantGreen; i++) {
@@ -617,6 +706,370 @@ final class PegBits {
             bricks(line(0.95f, y0, 0.6f, y1), 0, 1);
             fill(0.08f, 0.92f, top, top + span * 0.4f, null);
             fill(0.12f, 0.88f, top + span * 0.68f, bottom, null);
+        }
+
+        // ---------- the walls ----------
+
+        /**
+         * Studs down both walls: pegs sunk most of the way into the wall, so they stick out
+         * as bumps the ball glances off instead of ledges it could sit on. Left and right
+         * are out of step, and a stud is skipped where something already crowds the wall.
+         */
+        void studs() {
+            float step = SPACING * 1.7f;
+            int k = 0;
+            for (float y = top + 0.02f; y <= bottom; y += step / 2, k++) {
+                float x = k % 2 == 0 ? PEG_R * 0.35f : 1 - PEG_R * 0.35f;
+                boolean clear = true;
+                for (Peg p : out) {
+                    float room = clearance(p, x, y) - PEG_R;
+                    if (room < (p.brick ? BALL_R * 2.3f : BALL_R * 2 * 1.1f)) {
+                        clear = false;
+                        break;
+                    }
+                }
+                if (!clear) continue;
+                Peg p = new Peg();
+                p.x = x;
+                p.y = y;
+                p.wall = true;
+                out.add(p);
+            }
+        }
+
+        // ---------- designs that run the whole height of a tall map ----------
+
+        /** Strings a curve in tight pegs, in runs with gaps the ball can get through. */
+        private void runs(Curve c, float run, float gap) {
+            float at = 0;
+            while (at < 1) {
+                string(c, at, Math.min(1, at + run), TIGHT, newChain());
+                at += run + gap;
+            }
+        }
+
+        /** A fat snake of pegs winding from wall to wall all the way down. */
+        void snake() {
+            final float waves = Math.max(2, Math.round(span / 0.62f));
+            Curve c = new Curve() {
+                public float x(float t) {
+                    return 0.5f + 0.36f * (float) Math.sin(t * waves * 2 * Math.PI);
+                }
+
+                public float y(float t) {
+                    return top + 0.04f + (span - 0.08f) * t;
+                }
+            };
+            runs(c, 0.085f / waves * 2, 0.02f / waves * 2);
+            sprinkle();
+        }
+
+        /** Two strands twisting round each other, with rungs between them. */
+        void helix() {
+            final float waves = Math.max(2, Math.round(span / 0.7f));
+            for (final int side : new int[]{1, -1}) {
+                Curve c = new Curve() {
+                    public float x(float t) {
+                        return 0.5f + side * 0.3f * (float) Math.sin(t * waves * 2 * Math.PI);
+                    }
+
+                    public float y(float t) {
+                        return top + 0.04f + (span - 0.08f) * t;
+                    }
+                };
+                runs(c, 0.1f / waves * 2, 0.022f / waves * 2);
+            }
+            // Rungs across the widest part of each twist, with a hole in the middle.
+            for (int i = 0; i < waves * 2; i++) {
+                float t = (i + 0.5f) / (waves * 2);
+                float y = top + 0.04f + (span - 0.08f) * t;
+                row(0.27f, y, 0.44f, y, newChain());
+                row(0.56f, y, 0.73f, y, newChain());
+            }
+            sprinkle();
+        }
+
+        /** Ledges stepping down the map from alternate walls, packed pegs between. */
+        void cascade() {
+            int n = Math.max(4, Math.round(span / 0.34f));
+            for (int i = 0; i < n; i++) {
+                float y = top + span * (i + 0.35f) / n;
+                if (i % 2 == 0) bricks(line(0.05f, y, 0.62f, y + 0.12f), 0, 1);
+                else bricks(line(0.95f, y, 0.38f, y + 0.12f), 0, 1);
+            }
+            // A cluster of pegs under the lip of each ledge, loose pegs everywhere else.
+            for (int i = 0; i < n; i++) {
+                float y = top + span * (i + 0.35f) / n + 0.2f;
+                float x = i % 2 == 0 ? 0.74f : 0.26f;
+                int c = newChain();
+                peg(x, y, c);
+                for (int k = 0; k < 6; k++) {
+                    double ang = k * Math.PI / 3;
+                    peg(x + TIGHT * (float) Math.cos(ang), y + TIGHT * (float) Math.sin(ang), c);
+                }
+            }
+            sprinkle();
+        }
+
+        /** Tall pillars of pegs with doorways cut in them: lanes to drop a ball down. */
+        void pillars() {
+            float[] xs = {0.17f, 0.335f, 0.5f, 0.665f, 0.83f};
+            for (int k = 0; k < xs.length; k++) {
+                float y = top + 0.03f + (k % 2) * 0.13f;
+                while (y < bottom - 0.05f) {
+                    float len = 0.24f;
+                    row(xs[k], y, xs[k], Math.min(bottom, y + len), newChain());
+                    y += len + 0.1f;
+                }
+            }
+            sprinkle();
+        }
+
+        /** Rings linked down the middle, swinging left and right, each with two doors. */
+        void ringChain() {
+            float r = 0.19f;
+            int n = Math.max(3, (int) ((span - 0.1f) / (r * 1.75f)));
+            for (int i = 0; i < n; i++) {
+                float cy = top + r + 0.04f + i * (span - 2 * r - 0.08f) / Math.max(1, n - 1);
+                float cx = i % 2 == 0 ? 0.36f : 0.64f;
+                float turn = i * 47;
+                arc(cx, cy, r, turn + 20, turn + 160, newChain());
+                arc(cx, cy, r, turn + 200, turn + 340, newChain());
+                int hub = newChain();
+                peg(cx, cy, hub);
+                for (int k = 0; k < 6; k++) {
+                    double ang = k * Math.PI / 3;
+                    peg(cx + TIGHT * (float) Math.cos(ang), cy + TIGHT * (float) Math.sin(ang), hub);
+                }
+            }
+            sprinkle();
+        }
+
+        /** A bolt of lightning zigzagging from the top of the map to the bottom. */
+        void lightning() {
+            int n = Math.max(4, Math.round(span / 0.36f));
+            float px = 0.3f, py = top + 0.03f;
+            for (int i = 1; i <= n; i++) {
+                float x = i % 2 == 1 ? 0.76f : 0.24f;
+                float y = top + 0.03f + (span - 0.06f) * i / n;
+                // Each stroke stops short of the corner, leaving a way through.
+                row(px, py, px + (x - px) * 0.84f, py + (y - py) * 0.84f, newChain());
+                // A short spur off each corner, like a fork in the bolt.
+                float sx = x > 0.5f ? -0.14f : 0.14f;
+                row(x, y + 0.03f, x + sx, y + 0.11f, newChain());
+                px = x;
+                py = y;
+            }
+            sprinkle();
+        }
+
+        /** Rows of little arches overlapping like fish scales, all the way down. */
+        void scales() {
+            float r = 0.105f, rowGap = 0.17f;
+            int rowN = 0;
+            for (float y = top + r + 0.02f; y <= bottom - 0.02f; y += rowGap, rowN++) {
+                float off = rowN % 2 == 0 ? 0 : 0.14f;
+                for (float x = 0.15f + off; x <= 0.87f; x += 0.28f) {
+                    arc(x, y, r, 200, 340, newChain());
+                }
+            }
+            sprinkle();
+        }
+
+        /** Six-sided cells all down the map, each with its top side left open. */
+        void honeycomb() {
+            float r = 0.115f, dx = r * 1.9f, dy = r * 1.75f;
+            int rowN = 0;
+            for (float y = top + r + 0.02f; y <= bottom - r * 0.6f; y += dy, rowN++) {
+                float off = rowN % 2 == 0 ? 0 : dx / 2;
+                for (float x = 0.17f + off; x <= 0.86f; x += dx) {
+                    int c = newChain();
+                    // Four sides of the six: the upper-right is the way in and the
+                    // lower-left the way out, so a cell never holds the ball.
+                    for (int k = 0; k < 5; k++) {
+                        if (k == 2) continue;
+                        double a0 = Math.toRadians(-30 + 60 * k), a1 = Math.toRadians(30 + 60 * k);
+                        row(x + r * (float) Math.cos(a0), y + r * (float) Math.sin(a0),
+                                x + r * (float) Math.cos(a1), y + r * (float) Math.sin(a1), c);
+                    }
+                }
+            }
+            sprinkle();
+        }
+
+        /** Steps of pegs going down the map, first one way and then back the other. */
+        void stairs() {
+            int flights = Math.max(3, Math.round(span / 0.75f));
+            float flightH = (span - 0.06f) / flights;
+            for (int f = 0; f < flights; f++) {
+                int steps = 5;
+                for (int i = 0; i < steps; i++) {
+                    float t = i / (float) steps;
+                    float x0 = f % 2 == 0 ? 0.1f + 0.16f * i : 0.9f - 0.16f * i;
+                    float x1 = f % 2 == 0 ? x0 + 0.11f : x0 - 0.11f;
+                    float y = top + 0.04f + f * flightH + t * (flightH - 0.08f);
+                    int c = newChain();
+                    row(x0, y, x1, y, c);
+                    // The riser: a short drop at the downhill end of each tread.
+                    row(x1, y, x1, y + 0.05f, c);
+                }
+            }
+            sprinkle();
+        }
+
+        /** Two vines climbing the map with flowers budding off them. */
+        void garden() {
+            final float waves = Math.max(2, Math.round(span / 0.8f));
+            for (final float cx : new float[]{0.28f, 0.72f}) {
+                final float phase = cx < 0.5f ? 0 : (float) Math.PI;
+                Curve c = new Curve() {
+                    public float x(float t) {
+                        return cx + 0.09f * (float) Math.sin(t * waves * 2 * Math.PI + phase);
+                    }
+
+                    public float y(float t) {
+                        return top + 0.04f + (span - 0.08f) * t;
+                    }
+                };
+                runs(c, 0.12f / waves * 2, 0.025f / waves * 2);
+            }
+            int rowN = 0;
+            for (float y = top + 0.12f; y <= bottom - 0.08f; y += 0.21f, rowN++) {
+                for (float x : rowN % 2 == 0 ? new float[]{0.1f, 0.5f, 0.9f}
+                        : new float[]{0.5f}) {
+                    int c = newChain();
+                    peg(x, y, c);
+                    for (int k = 0; k < 6; k++) {
+                        double ang = k * Math.PI / 3;
+                        peg(x + TIGHT * (float) Math.cos(ang), y + TIGHT * (float) Math.sin(ang), c);
+                    }
+                }
+            }
+            sprinkle();
+        }
+
+        // ---------- straight-sided shapes ----------
+
+        /**
+         * A regular shape with the given number of sides, drawn in tight pegs. turn is the
+         * angle of the first corner in degrees (0 points right, 90 down); side k runs from
+         * corner k to corner k + 1. Sides whose bit is set in open are left out; sides whose
+         * bit is set in door get a ball-sized doorway cut in the middle, so a shape that
+         * would hold the ball like a cup always has a way out of the bottom.
+         */
+        void polygon(float cx, float cy, float r, int sides, float turn, int open, int door) {
+            int c = newChain();
+            for (int k = 0; k < sides; k++) {
+                if ((open >> k & 1) == 1) continue;
+                double a0 = Math.toRadians(turn + 360.0 * k / sides);
+                double a1 = Math.toRadians(turn + 360.0 * (k + 1) / sides);
+                float x0 = cx + r * (float) Math.cos(a0), y0 = cy + r * (float) Math.sin(a0);
+                float x1 = cx + r * (float) Math.cos(a1), y1 = cy + r * (float) Math.sin(a1);
+                if ((door >> k & 1) == 1) {
+                    float len = (float) Math.hypot(x1 - x0, y1 - y0);
+                    float half = Math.min(0.4f, (BALL_R * 2.6f + PEG_R) / len);
+                    row(x0, y0, x0 + (x1 - x0) * (0.5f - half), y0 + (y1 - y0) * (0.5f - half), c);
+                    row(x0 + (x1 - x0) * (0.5f + half), y0 + (y1 - y0) * (0.5f + half), x1, y1,
+                            newChain());
+                } else {
+                    row(x0, y0, x1, y1, c);
+                }
+            }
+        }
+
+        /** A big hexagon with a smaller one inside it and little ones in the corners. */
+        void hexagons() {
+            float r = Math.min(0.36f, span * 0.4f);
+            // On a flat-topped hexagon side 4 is the top edge and side 1 the bottom.
+            polygon(0.5f, mid, r, 6, 0, 1 << 4, 1 << 1);
+            polygon(0.5f, mid, r * 0.5f, 6, 30, 1 << 1 | 1 << 4, 0);
+            float e = Math.min(0.09f, span * 0.1f);
+            for (float x : new float[]{0.13f, 0.87f}) {
+                polygon(x, top + e + 0.02f, e, 6, 0, 1 << 4 | 1 << 1, 0);
+                polygon(x, bottom - e - 0.02f, e, 6, 0, 1 << 4 | 1 << 1, 0);
+            }
+            sprinkle();
+        }
+
+        /** Triangles pointing up and down in turn, in staggered rows. */
+        void triangles() {
+            float r = 0.105f, gx = 0.25f, gy = 0.2f;
+            int rowN = 0;
+            for (float y = top + r + 0.02f; y <= bottom - r * 0.7f; y += gy, rowN++) {
+                float off = rowN % 2 == 0 ? 0 : gx / 2;
+                int i = 0;
+                for (float x = 0.16f + off; x <= 0.86f; x += gx, i++) {
+                    polygon(x, y, r, 3, (i + rowN) % 2 == 0 ? -90 : 90, 0, 0);
+                }
+            }
+            sprinkle();
+        }
+
+        /** A square with a diamond inside it, and small boxes in the corners. */
+        void boxes() {
+            float r = Math.min(0.4f, span * 0.44f);
+            // On a square turned 45 degrees side 2 is the top edge and side 0 the bottom.
+            polygon(0.5f, mid, r, 4, 45, 1 << 2, 1);
+            // The diamond is two chevrons: its upper-left and lower-right sides are open.
+            polygon(0.5f, mid, r * 0.52f, 4, 0, 1 | 1 << 2, 0);
+            float e = Math.min(0.075f, span * 0.09f);
+            for (float x : new float[]{0.12f, 0.88f}) {
+                polygon(x, top + e + 0.02f, e, 4, 45, 1 << 2 | 1, 0);
+                polygon(x, bottom - e - 0.02f, e, 4, 45, 1 << 2 | 1, 0);
+            }
+            sprinkle();
+        }
+
+        /** An eight-sided ring with a five-sided one inside, and a peg cluster at the heart. */
+        void octagon() {
+            float r = Math.min(0.4f, span * 0.45f);
+            // Sides 5 and 1 of the octagon are its top and bottom edges: both open.
+            int c = newChain();
+            for (int k = 0; k < 8; k++) {
+                if (k == 5 || k == 1) continue;
+                double a0 = Math.toRadians(22.5 + 45 * k), a1 = Math.toRadians(22.5 + 45 * (k + 1));
+                row(0.5f + r * (float) Math.cos(a0), mid + r * (float) Math.sin(a0),
+                        0.5f + r * (float) Math.cos(a1), mid + r * (float) Math.sin(a1),
+                        k < 5 && k > 1 ? c : c + 500);
+            }
+            polygon(0.5f, mid, r * 0.5f, 5, -90, 1 << 2, 0);
+            int hub = newChain();
+            peg(0.5f, mid, hub);
+            for (int k = 0; k < 6; k++) {
+                double ang = k * Math.PI / 3;
+                peg(0.5f + TIGHT * (float) Math.cos(ang), mid + TIGHT * (float) Math.sin(ang), hub);
+            }
+            sprinkle();
+        }
+
+        /** One of everything: triangle, square, pentagon, hexagon, octagon and a circle. */
+        void parade() {
+            float r = Math.min(0.115f, span * 0.2f);
+            float y0 = top + span * 0.27f, y1 = top + span * 0.73f;
+            float[] xs = {0.2f, 0.5f, 0.8f};
+            polygon(xs[0], y0, r, 3, -90, 0, 0);
+            polygon(xs[1], y0, r, 4, 45, 1 << 2, 1);
+            polygon(xs[2], y0, r, 5, -90, 0, 0);
+            polygon(xs[0], y1, r, 6, 0, 1 << 4, 1 << 1);
+            polygon(xs[1], y1, r, 8, 22.5f, 1 << 5, 1 << 1);
+            arc(xs[2], y1, r, 115, 245, newChain());
+            arc(xs[2], y1, r, -65, 65, newChain());
+            sprinkle();
+        }
+
+        /** Plus signs in staggered rows. */
+        void crosses() {
+            float arm = 0.07f, gx = 0.26f, gy = 0.21f;
+            int rowN = 0;
+            for (float y = top + arm + 0.02f; y <= bottom - arm; y += gy, rowN++) {
+                float off = rowN % 2 == 0 ? 0 : gx / 2;
+                for (float x = 0.15f + off; x <= 0.87f; x += gx) {
+                    int c = newChain();
+                    row(x - arm, y, x + arm, y, c);
+                    row(x, y - arm, x, y + arm, c);
+                }
+            }
+            sprinkle();
         }
 
         // ---------- boards drawn in tight pegs ----------

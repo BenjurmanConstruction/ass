@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v73**.
+- Latest release: **v74**.
 
 ## Standing rules
 
@@ -868,6 +868,30 @@ counted breadth five times, read extremes as "more bearish", and shifted when a 
 - Pushing too far no longer jams the whole lock: that pin drops and the last set pin drops
   with it (`slip`). Pick-snap chance 35% -> 15%. "Let off pressure" became "Start over".
 - Test: `tools/lock-check/TLock.java` (51 checks).
+
+## v74: Peg Pop levels rebuilt for the tall map
+
+- **Maps are designed for the tall board.** `PegBits.build`: every third level is one design
+  drawn top to bottom (`MEGA_NAMES`, ten of them: Snake, Double Helix, Cascade, Pillars,
+  Chain of Rings, Lightning, Fish Scales, Garden, Honeycomb, Staircase); the others stack
+  **three** patterns in zones about as tall as the board is wide (`zones(lvl)`), so shapes
+  fill their zone instead of floating in filler. 36 different maps in the first 39 levels.
+  `PegBits.title(lvl, h)` names the map.
+- **Straight-sided shapes**: `Builder.polygon(cx, cy, r, sides, turn, openMask, doorMask)`.
+  New patterns: Hexagons, Triangles, Boxes, Octagon, Shape Parade, Crosses (26 patterns).
+  Any shape that would hold the ball like a cup gets a doorway in its bottom side.
+- **Studs on the walls** (`Builder.studs`, `Peg.wall`): pegs sunk most of the way into both
+  walls all the way down, out of step left and right.
+- **Flat pegs bounce** (owner asked): `BRICK_BOUNCE` 0.5 -> 0.78, and a brick only goes dead
+  under a touch slower than 0.07 (was 0.2).
+- **Three balls a map** (owner asked): `BALLS = 3`, 6 to 12 red pegs to clear instead of up to
+  36, five green pegs, and lighting `BIG_SHOT` (85) pegs with one ball gives the ball back
+  (about 28% of unaimed shots in the simulation), on top of the bucket.
+- **Backdrops repainted brighter** (owner: "dull"): sunset, canyon, embers, forest, dunes,
+  lava, lanterns, striped sun, in saturated warm colours and greens, still no blue. The veil
+  over them went from 40% to 22% black and every peg has a dark rim instead.
+- `TPeg` now builds 39 levels at four heights (1056 checks). Unaimed shots light about 1.4
+  red pegs each, so clearing a map with three balls takes aiming and free balls.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

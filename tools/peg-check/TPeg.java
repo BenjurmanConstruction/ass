@@ -17,7 +17,8 @@ import javax.imageio.ImageIO;
  *      java -Djava.awt.headless=true -cp out app.easywake.TPeg [folder for pictures]
  */
 public class TPeg {
-    static int fails, n;
+    static int fails, n, reds, big;
+    static final int[] redCount = {0};
 
     static void check(String what, boolean ok) {
         n++;
@@ -34,14 +35,22 @@ public class TPeg {
 
     public static void main(String[] args) throws Exception {
         String dir = args.length > 0 ? args[0] : null;
-        int boards = PegBits.BOARD_NAMES.length;
-        check("twenty boards", boards == 20);
-        for (int lvl = 1; lvl <= boards; lvl++) {
-            String name = PegBits.BOARD_NAMES[lvl - 1];
+        check("26 patterns and ten whole-map designs", PegBits.BOARD_NAMES.length == 26
+                && PegBits.MEGA_NAMES.length == 10);
+        java.util.Set<String> titles = new java.util.HashSet<>();
+        for (int lvl = 1; lvl <= 39; lvl++) titles.add(PegBits.title(lvl, 3f));
+        check("36 different maps in the first 39 levels", titles.size() == 36);
+        int megaSeen = 0;
+        for (int lvl = 1; lvl <= 30; lvl++) {
+            if (java.util.Arrays.asList(PegBits.MEGA_NAMES).contains(PegBits.title(lvl, 3f))) megaSeen++;
+        }
+        check("every third map is a whole-map design, all ten in 30 levels", megaSeen == 10);
+        for (int lvl = 1; lvl <= 39; lvl++) {
+            String name = PegBits.title(lvl, 3f);
             for (float h : new float[]{1.65f, 2.6f, 3.0f, 3.3f}) {
                 List<PegBits.Peg> pegs = new ArrayList<>();
                 PegBits.build(lvl, h, new Random(7), pegs);
-                int round = 0, gold = 0, green = 0, purple = 0, tight = 0;
+                int round = 0, gold = 0, green = 0, purple = 0, tight = 0, studs = 0;
                 boolean overlap = false, outside = false, squeeze = false;
                 for (int i = 0; i < pegs.size(); i++) {
                     PegBits.Peg p = pegs.get(i);
@@ -49,7 +58,9 @@ public class TPeg {
                     if (p.kind == 1) gold++;
                     if (p.kind == 2) green++;
                     if (p.kind == 3) purple++;
-                    if (p.x < 0.03f || p.x > 0.97f || p.y < 0.2f || p.y > h - 0.15f) outside = true;
+                    if (p.wall) studs++;
+                    if (!p.wall && (p.x < 0.03f || p.x > 0.97f)) outside = true;
+                    if (p.y < 0.2f || p.y > h - 0.15f) outside = true;
                     for (int j = i + 1; j < pegs.size(); j++) {
                         PegBits.Peg q = pegs.get(j);
                         float g = gap(p, q);
@@ -66,13 +77,16 @@ public class TPeg {
                 check(tag + ": 100 to 1100 pieces (" + pegs.size() + ")", pegs.size() >= 100
                         && pegs.size() <= 1100);
                 check(tag + ": nothing overlaps", !overlap);
+                check(tag + ": studs on the walls (" + studs + ")", h < 2.2f ? studs >= 10
+                        : studs >= 24);
                 check(tag + ": everything is on the board", !outside);
                 check(tag + ": separate shapes leave room for the ball", !squeeze);
                 check(tag + ": gold " + gold + ", green " + green + ", purple " + purple,
-                        gold >= 15 && (green == 2 || green == 4) && purple == 1);
+                        gold >= 6 && gold <= 20 && (green == 2 || green == 5) && purple == 1);
                 if (h == 3.0f) {
                     // Fire 120 balls across the cannon's range; how many get through?
-                    int through = 0, stuck = 0, touched = 0;
+                    int through = 0, stuck = 0, touched = 0, redHit = 0;
+                    int bigShots = 0;
                     float seconds = 0;
                     Random r = new Random(3);
                     for (int shot = 0; shot < 120; shot++) {
@@ -84,6 +98,7 @@ public class TPeg {
                         b.vx = (float) Math.sin(angle) * 1.0f;
                         b.vy = (float) Math.cos(angle) * 1.0f;
                         final int[] hits = {0};
+                        redCount[0] = 0;
                         float quiet = 0;
                         boolean out = false;
                         for (int step = 0; step < 150000; step++) {
@@ -92,6 +107,7 @@ public class TPeg {
                                 public void hit(PegBits.Peg p) {
                                     p.hit = true;
                                     hits[0]++;
+                                    if (p.kind == 1) redCount[0]++;
                                 }
                             });
                             quiet = hits[0] > before ? 0 : quiet + 0.002f;
@@ -108,21 +124,26 @@ public class TPeg {
                             }
                         }
                         if (out) through++;
+                        if (hits[0] >= 85) bigShots++;
+                        redHit += redCount[0];
                         touched += hits[0];
                         PegBits.build(lvl, h, new Random(7), pegs);
                     }
-                    System.out.printf("      %-14s %3d pieces, %3d tight pairs, 120 shots: "
+                    System.out.printf("      %-36s %3d pieces, %3d tight pairs, 120 shots: "
                             + "%3d through, %3d unstick rules, %.1f pegs a shot, %.1f s a shot%n",
                             name, pegs.size(), tight, through, stuck, touched / 120f,
                             seconds / 120f);
                     check(tag + ": every ball gets through", through == 120);
                     check(tag + ": a shot lights several pegs", touched / 120f >= 4);
                     check(tag + ": tall maps carry tight-peg shapes", tight >= 20);
-                    if (dir != null) draw(pegs, h, new File(dir, String.format("%02d-%s.png",
-                            lvl, name.replace(' ', '-'))));
+                    reds += redHit;
+                    big += bigShots;
+                    if (dir != null) draw(pegs, h, new File(dir, String.format("%02d.png", lvl)));
                 }
             }
         }
+        System.out.printf("      red pegs lit per shot, averaged over every map: %.2f; shots "
+                + "lighting 85 or more pegs: %.0f%%%n", reds / (39 * 120f), big / (39 * 1.2f));
         System.out.println(fails == 0 ? "ALL PASSED (" + n + " checks)" : fails + " FAILED");
     }
 

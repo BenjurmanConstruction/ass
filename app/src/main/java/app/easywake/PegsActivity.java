@@ -36,7 +36,9 @@ import java.util.Random;
  * pegs. Clear every red peg before you run out of balls. Unlocked on the skill tree.
  */
 public class PegsActivity extends Activity {
-    private static final int BALLS = 12;
+    private static final int BALLS = 3;
+    /** Light this many pegs with one ball and you get the ball back. */
+    private static final int BIG_SHOT = 85;
     /** Most Knowledge Points this game can pay in one day. */
     private static final int DAILY_KP = 50;
     private static final String[] BOARD_NAMES = PegBits.BOARD_NAMES;
@@ -181,8 +183,7 @@ public class PegsActivity extends Activity {
     private void paint() {
         info.setText(String.format(Locale.US, "Level %d: %s   •   Balls %d   •   Red "
                 + "%d   •   x%d   •   %,d", level,
-                BOARD_NAMES[(level - 1) % BOARD_NAMES.length] + " over "
-                        + PegBits.lowerName(level), balls, board.goldLeft(),
+                board.title(level), balls, board.goldLeft(),
                 board.multiplier(), score));
     }
 
@@ -192,6 +193,12 @@ public class PegsActivity extends Activity {
         if (caught) {
             balls++;
             Toast.makeText(this, "In the bucket. Free ball!", Toast.LENGTH_SHORT).show();
+        }
+        // With only three balls a map, a huge shot earns the ball back.
+        if (board.lastHits() >= BIG_SHOT) {
+            balls++;
+            Toast.makeText(this, board.lastHits() + " pegs in one shot. Free ball!",
+                    Toast.LENGTH_SHORT).show();
         }
         if (board.goldLeft() == 0) {
             int bonus = balls * 1000;
@@ -206,7 +213,7 @@ public class PegsActivity extends Activity {
                     .setTitle("Level " + cleared + " cleared!")
                     .setMessage(String.format(Locale.US, "Final shot bonus: %,d\nBalls left "
                             + "bonus: %,d\nScore: %,d\n\nNext board: %s", feverBonus, bonus,
-                            score, BOARD_NAMES[(level - 1) % BOARD_NAMES.length]))
+                            score, board.title(level)))
                     .setPositiveButton("Next level", null)
                     .show();
             return;
@@ -277,7 +284,8 @@ public class PegsActivity extends Activity {
                         + "As the red pegs run down, every point is multiplied: x2, x3, "
                         + "x5 and finally x10 for the last few. Long shots also build a "
                         + "combo.\n\n"
-                        + "Land a ball in the bucket for a free ball. When you hit the "
+                        + "Land a ball in the bucket for a free ball, and light " + BIG_SHOT
+                        + " or more pegs with one ball to get that ball back. When you hit the "
                         + "last red peg the ball slows down and drops into one of five "
                         + "bonus slots, worth up to 100,000.\n\n"
                         + "The map is taller than the screen: the view follows the ball "
@@ -385,6 +393,16 @@ public class PegsActivity extends Activity {
         private int lookAt;
         private boolean returning;
 
+        /** How many pegs the shot that just ended lit. */
+        int lastHits() {
+            return shotHits;
+        }
+
+        /** What this level's map is called. */
+        String title(int lvl) {
+            return PegBits.title(lvl, worldUnits());
+        }
+
         /** The whole map's height in board widths. */
         private float worldUnits() {
             return heightUnits() * TALL;
@@ -485,7 +503,7 @@ public class PegsActivity extends Activity {
          * colours so the yellow pegs stand out and nothing glares at night.
          */
         private void makeBackdrop(int w, int h) {
-            int key = level * 100000 + w;
+            int key = level * 100000 + w + 7;
             if (w <= 0 || h <= 0 || (backdrop != null && backdropFor == key)) return;
             backdropFor = key;
             try {
@@ -545,54 +563,61 @@ public class PegsActivity extends Activity {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setStyle(Paint.Style.FILL);
             switch (theme) {
-                case 0: // Ember dusk: a low sun behind two ridges.
-                    sky(c, p, w, h, new int[]{0xFF1E0B08, 0xFF5A1F10, 0xFFB5551F, 0xFF3A160C},
-                            new float[]{0f, 0.45f, 0.72f, 1f});
-                    glow(c, p, w * 0.5f, h * 0.72f, w * 0.55f, 0xAAFFB347);
-                    p.setColor(0xFFFFC76B);
-                    c.drawCircle(w * 0.5f, h * 0.72f, w * 0.11f, p);
-                    ridge(c, p, r, w, h, h * 0.74f, h * 0.035f, 0xFF4A1C10, false);
-                    ridge(c, p, r, w, h, h * 0.83f, h * 0.03f, 0xFF2A100A, false);
+                case 0: // Sunset: a big sun going down behind plum ridges.
+                    sky(c, p, w, h, new int[]{0xFF4A1040, 0xFFB5234A, 0xFFFF7A2E, 0xFFFFC04A},
+                            new float[]{0f, 0.35f, 0.62f, 0.76f});
+                    glow(c, p, w * 0.5f, h * 0.72f, w * 0.7f, 0xCCFFE08A);
+                    p.setColor(0xFFFFF0B0);
+                    c.drawCircle(w * 0.5f, h * 0.72f, w * 0.13f, p);
+                    ridge(c, p, r, w, h, h * 0.74f, h * 0.04f, 0xFF7A1F4A, false);
+                    ridge(c, p, r, w, h, h * 0.82f, h * 0.035f, 0xFF4A1238, false);
+                    ridge(c, p, r, w, h, h * 0.91f, h * 0.03f, 0xFF2A0A24, false);
                     break;
-                case 1: // Canyon: bands of rock, lighter with depth.
-                    c.drawColor(0xFF2A120B);
-                    int[] rock = {0xFF4A2012, 0xFF6B2F18, 0xFF8A4420, 0xFF6B2F18, 0xFF4A2012,
-                            0xFF331509};
+                case 1: // Canyon: bright bands of rock.
+                    c.drawColor(0xFFFFB45A);
+                    int[] rock = {0xFFF08A3A, 0xFFE0602E, 0xFFC9403A, 0xFFA82E4A, 0xFF7A2248,
+                            0xFF4A163A};
                     for (int i = 0; i < rock.length; i++) {
-                        ridge(c, p, r, w, h, h * (0.1f + 0.16f * i), h * 0.03f, rock[i], true);
+                        ridge(c, p, r, w, h, h * (0.08f + 0.16f * i), h * 0.035f, rock[i], true);
                     }
-                    glow(c, p, w * 0.8f, h * 0.05f, w * 0.6f, 0x55FFB347);
+                    glow(c, p, w * 0.8f, h * 0.04f, w * 0.7f, 0xAAFFF0B0);
                     break;
-                case 2: // Campfire: sparks rising out of a glow.
-                    sky(c, p, w, h, new int[]{0xFF120806, 0xFF2B0F08, 0xFF7A2E10},
-                            new float[]{0f, 0.6f, 1f});
-                    glow(c, p, w * 0.5f, h * 1.02f, w * 0.9f, 0xCCFF8A2B);
-                    for (int i = 0; i < 90; i++) {
+                case 2: // Embers: sparks pouring up out of a furnace glow.
+                    sky(c, p, w, h, new int[]{0xFF3A0A1E, 0xFF8A1A2A, 0xFFE0502A, 0xFFFFA83A},
+                            new float[]{0f, 0.45f, 0.8f, 1f});
+                    glow(c, p, w * 0.5f, h * 1.02f, w * 1.0f, 0xEEFFD06A);
+                    for (int i = 0; i < 130; i++) {
                         float y = h * (float) Math.pow(r.nextFloat(), 0.6);
-                        p.setColor(0xFFFFB03A);
-                        p.setAlpha((int) (40 + 180 * y / h * r.nextFloat()));
-                        c.drawCircle(r.nextFloat() * w, y, w * (0.002f + 0.006f * r.nextFloat()), p);
+                        p.setColor(r.nextInt(4) == 0 ? 0xFFFFF0B0 : 0xFFFFB03A);
+                        p.setAlpha((int) (70 + 185 * y / h * r.nextFloat()));
+                        c.drawCircle(r.nextFloat() * w, y, w * (0.003f + 0.008f * r.nextFloat()), p);
                     }
                     p.setAlpha(255);
                     break;
-                case 3: // Autumn woods: trunks in amber fog.
-                    sky(c, p, w, h, new int[]{0xFF2A1A08, 0xFF7A4A12, 0xFF3A2208},
-                            new float[]{0f, 0.55f, 1f});
-                    glow(c, p, w * 0.3f, h * 0.35f, w * 0.7f, 0x66FFC04D);
-                    for (int i = 0; i < 9; i++) {
-                        float x = w * (i + r.nextFloat() * 0.6f) / 9f;
-                        float tw = w * (0.02f + 0.035f * r.nextFloat());
-                        p.setColor(i % 2 == 0 ? 0xFF1E1206 : 0xFF2E1C0A);
+                case 3: // Forest: green depths with shafts of gold light.
+                    sky(c, p, w, h, new int[]{0xFF1E6A3A, 0xFF2E9A4A, 0xFF8AC94A, 0xFF1A4A2A},
+                            new float[]{0f, 0.35f, 0.6f, 1f});
+                    for (int i = 0; i < 5; i++) {
+                        Path ray = new Path();
+                        float x = w * (0.1f + 0.2f * i + 0.1f * r.nextFloat());
+                        ray.moveTo(x, 0);
+                        ray.lineTo(x + w * 0.09f, 0);
+                        ray.lineTo(x + w * 0.3f, h);
+                        ray.lineTo(x + w * 0.12f, h);
+                        ray.close();
+                        p.setColor(0x33FFF0A0);
+                        c.drawPath(ray, p);
+                    }
+                    for (int i = 0; i < 8; i++) {
+                        float x = w * (i + r.nextFloat() * 0.6f) / 8f;
+                        float tw = w * (0.025f + 0.04f * r.nextFloat());
+                        p.setColor(i % 2 == 0 ? 0xFF14422A : 0xFF1E5A34);
                         c.drawRect(x, 0, x + tw, h, p);
                     }
-                    for (int i = 0; i < 4; i++) {
-                        p.setColor(0x22FFC76B);
-                        float y = h * (0.3f + 0.17f * i);
-                        c.drawRect(0, y, w, y + h * 0.05f, p);
-                    }
-                    for (int i = 0; i < 40; i++) {
-                        p.setColor(r.nextBoolean() ? 0xAAE0822B : 0xAAC9541E);
-                        float x = r.nextFloat() * w, y = r.nextFloat() * h, s = w * 0.012f;
+                    for (int i = 0; i < 60; i++) {
+                        p.setColor(r.nextInt(3) == 0 ? 0xCCFFD24A : r.nextBoolean() ? 0xCC6FD04A
+                                : 0xCCB8E04A);
+                        float x = r.nextFloat() * w, y = r.nextFloat() * h, s = w * 0.014f;
                         c.save();
                         c.rotate(r.nextFloat() * 180, x, y);
                         rect.set(x - s, y - s * 0.5f, x + s, y + s * 0.5f);
@@ -600,22 +625,23 @@ public class PegsActivity extends Activity {
                         c.restore();
                     }
                     break;
-                case 4: // Dunes under a pale sun.
-                    sky(c, p, w, h, new int[]{0xFF3A1210, 0xFF9A3F1C, 0xFFE0963F},
-                            new float[]{0f, 0.5f, 0.8f});
-                    glow(c, p, w * 0.72f, h * 0.3f, w * 0.4f, 0x88FFE2A0);
-                    p.setColor(0xFFFFE2A0);
-                    c.drawCircle(w * 0.72f, h * 0.3f, w * 0.085f, p);
-                    int[] sand = {0xFFB5652A, 0xFF8A4420, 0xFF5E2C14, 0xFF3A190B};
+                case 4: // Dunes: rose sky over golden sand.
+                    sky(c, p, w, h, new int[]{0xFFB52A5A, 0xFFFF6A4A, 0xFFFFB85A, 0xFFFFE08A},
+                            new float[]{0f, 0.35f, 0.6f, 0.72f});
+                    glow(c, p, w * 0.72f, h * 0.3f, w * 0.45f, 0xCCFFF6C0);
+                    p.setColor(0xFFFFFBE0);
+                    c.drawCircle(w * 0.72f, h * 0.3f, w * 0.09f, p);
+                    int[] sand = {0xFFF2B04A, 0xFFE08A34, 0xFFC0622A, 0xFF8A3A24};
                     for (int i = 0; i < sand.length; i++) {
-                        ridge(c, p, r, w, h, h * (0.62f + 0.1f * i), h * 0.045f, sand[i], true);
+                        ridge(c, p, r, w, h, h * (0.6f + 0.1f * i), h * 0.05f, sand[i], true);
                     }
                     break;
-                case 5: // Lava: glowing cracks in dark rock.
-                    c.drawColor(0xFF140A07);
+                case 5: // Lava: bright rivers through dark red rock.
+                    sky(c, p, w, h, new int[]{0xFF3A0A14, 0xFF6A1420, 0xFF3A0A14},
+                            new float[]{0f, 0.5f, 1f});
                     p.setStyle(Paint.Style.STROKE);
                     p.setStrokeCap(Paint.Cap.ROUND);
-                    for (int i = 0; i < 9; i++) {
+                    for (int i = 0; i < 11; i++) {
                         Path crack = new Path();
                         float x = r.nextFloat() * w, y = r.nextFloat() * h;
                         crack.moveTo(x, y);
@@ -624,45 +650,49 @@ public class PegsActivity extends Activity {
                             y += r.nextFloat() * h * 0.09f;
                             crack.lineTo(x, y);
                         }
-                        p.setColor(0x44FF5A1F);
-                        p.setStrokeWidth(w * 0.03f);
+                        p.setColor(0x66FF5A1F);
+                        p.setStrokeWidth(w * 0.045f);
                         c.drawPath(crack, p);
-                        p.setColor(0xCCFF9A2E);
-                        p.setStrokeWidth(w * 0.006f);
+                        p.setColor(0xFFFF9A2E);
+                        p.setStrokeWidth(w * 0.014f);
+                        c.drawPath(crack, p);
+                        p.setColor(0xFFFFE08A);
+                        p.setStrokeWidth(w * 0.005f);
                         c.drawPath(crack, p);
                     }
                     p.setStyle(Paint.Style.FILL);
-                    glow(c, p, w * 0.5f, h, w * 0.8f, 0x66FF5A1F);
+                    glow(c, p, w * 0.5f, h, w * 0.9f, 0x99FF7A2E);
                     break;
-                case 6: // Candlelight: soft out-of-focus lights.
-                    sky(c, p, w, h, new int[]{0xFF1A0E08, 0xFF3A1E0C}, new float[]{0f, 1f});
-                    for (int i = 0; i < 34; i++) {
-                        float rad = w * (0.04f + 0.1f * r.nextFloat());
-                        int a = 40 + r.nextInt(70);
-                        int col = r.nextInt(3) == 0 ? 0xFF8A3C : r.nextBoolean() ? 0xFFC04D
-                                : 0xFFE2A0;
-                        glow(c, p, r.nextFloat() * w, r.nextFloat() * h, rad, (a << 24) | col);
+                case 6: // Lanterns: soft coloured lights on plum.
+                    sky(c, p, w, h, new int[]{0xFF4A1238, 0xFF7A1F4A, 0xFF3A0E2E},
+                            new float[]{0f, 0.5f, 1f});
+                    int[] lights = {0xFF6A8A, 0xFFC04D, 0xFF8A3C, 0xFFE2A0, 0x8AE06A, 0xFF4A6A};
+                    for (int i = 0; i < 46; i++) {
+                        float rad = w * (0.05f + 0.11f * r.nextFloat());
+                        int a = 70 + r.nextInt(90);
+                        glow(c, p, r.nextFloat() * w, r.nextFloat() * h, rad,
+                                (a << 24) | lights[r.nextInt(lights.length)]);
                     }
                     break;
-                default: // Striped sun over a glowing floor.
-                    sky(c, p, w, h, new int[]{0xFF1C0A10, 0xFF5E1A1A, 0xFFB5431F, 0xFF1E0B08},
-                            new float[]{0f, 0.4f, 0.62f, 0.64f});
-                    float sy = h * 0.62f, sr = w * 0.3f;
-                    p.setShader(new LinearGradient(0, sy - sr, 0, sy, 0xFFFFD36B, 0xFFFF6A2B,
+                default: // A striped sun over a glowing floor.
+                    sky(c, p, w, h, new int[]{0xFF4A0E4A, 0xFFB5235A, 0xFFFF6A3A, 0xFF2A0A24},
+                            new float[]{0f, 0.38f, 0.62f, 0.64f});
+                    float sy = h * 0.62f, sr = w * 0.32f;
+                    p.setShader(new LinearGradient(0, sy - sr, 0, sy, 0xFFFFF08A, 0xFFFF4A6A,
                             Shader.TileMode.CLAMP));
                     c.save();
                     c.clipRect(0, 0, w, sy);
                     c.drawCircle(w * 0.5f, sy, sr, p);
                     c.restore();
                     p.setShader(null);
-                    p.setColor(0xFF5E1A1A);
+                    p.setColor(0xFFB5235A);
                     for (int i = 0; i < 5; i++) {
                         float y = sy - sr * (0.12f + 0.16f * i);
                         c.drawRect(w * 0.15f, y, w * 0.85f, y + sr * (0.07f - 0.01f * i), p);
                     }
                     p.setStyle(Paint.Style.STROKE);
-                    p.setStrokeWidth(w * 0.004f);
-                    p.setColor(0x88FF8A2B);
+                    p.setStrokeWidth(w * 0.005f);
+                    p.setColor(0xCCFF6AA0);
                     for (int i = 0; i <= 10; i++) {
                         float x = w * i / 10f;
                         c.drawLine(w * 0.5f + (x - w * 0.5f) * 0.25f, sy, (x - w * 0.5f) * 3 + w * 0.5f,
@@ -675,10 +705,10 @@ public class PegsActivity extends Activity {
                     p.setStyle(Paint.Style.FILL);
                     break;
             }
-            // A dark veil so the pegs always read clearly against the scene.
+            // A light veil, just enough for the pegs to read; each peg also has a dark rim.
             p.setShader(null);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0x66000000);
+            p.setColor(0x38000000);
             c.drawRect(0, 0, w, h, p);
         }
 
@@ -1196,6 +1226,9 @@ public class PegsActivity extends Activity {
                 }
                 paint.setColor(0x55000000);
                 cv.drawCircle(x + sx, y + sy, r, paint);
+                // A dark rim keeps the peg sharp against a bright backdrop.
+                paint.setColor(0xB0180A10);
+                cv.drawCircle(x, y, r * 1.2f, paint);
                 cv.save();
                 cv.translate(x, y);
                 if (swell != 1) cv.scale(swell, swell);

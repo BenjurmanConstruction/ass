@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v71**.
+- Latest release: **v72**.
 
 ## Standing rules
 
@@ -820,6 +820,27 @@ counted breadth five times, read extremes as "more bearish", and shifted when a 
   the front-page card and in the morning brief.
 - Not copied from anyone's index, and no outside sentiment index is downloaded (no public
   feed for the well-known one).
+
+## v72: Peg Pop: bigger maps, shapes in pegs, warm colours, painted backdrops
+
+- **Bigger maps**: `PegBits.SIZE = 0.8` shrinks every piece (pegs, ball, bricks, spacing), so
+  about half as many pegs again fit on a board. The screen gives the board thinner margins
+  and shorter buttons. Change SIZE to resize everything at once.
+- **Pegs can sit together**: `Peg.chain`. Pegs of the same chain may be nearly touching
+  (`TIGHT`); between different chains and loose pegs there is always room for the ball.
+  Builder helpers: `string` (pegs along any curve), `arc`, `row`, `sprinkle` (a looser fill
+  so shapes stand out).
+- **Twenty boards** (was eight): added Bullseye, Heart, Spiral, Star, Flower Patch, Rainbow,
+  Smiley, Diamonds, Pinwheel, Checkers, Hourglass, Crown, interleaved with the old ones.
+- **Colours** (owner wants no blue at night): most pegs golden yellow, the pegs to clear are
+  **red** (all on-screen wording changed from "gold" to "red"; code still says gold in
+  names like `goldLeft`), second-ball pegs green, the moving bonus pink. Lit pegs go white.
+- **Backdrops**: eight painted scenes in warm dark colours (`BoardView.paintScene`), one per
+  level in turn, drawn once at half size into a bitmap, with a dark veil for contrast.
+- Test: `tools/peg-check/TPeg.java` (361 checks): no overlaps, room for the ball between
+  separate shapes, and 120 shots per board all get through (with the game's own unstick
+  rule). It also draws every board to a PNG. The backdrops are Android drawing code and were
+  not rendered off the phone.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

@@ -12,18 +12,28 @@ import java.util.Random;
  * bricks laid end to end along a curve make a smooth ramp that the ball rolls down.
  */
 final class PegBits {
-    static final float PEG_R = 0.0165f;
+    /**
+     * How big the pieces are against the board. Smaller pieces make a bigger map: at 0.8
+     * about half as many pegs again fit across and down as at 1.
+     */
+    static final float SIZE = 0.8f;
+    static final float PEG_R = 0.0165f * SIZE;
     /** Half the thickness of a brick. */
-    static final float BRICK_R = 0.0155f;
-    static final float BALL_R = 0.0155f;
+    static final float BRICK_R = 0.0155f * SIZE;
+    static final float BALL_R = 0.0155f * SIZE;
     static final float GRAVITY = 1.75f;
     /** Length of one brick, end to end. */
-    static final float BRICK_LEN = 0.062f;
+    static final float BRICK_LEN = 0.062f * SIZE;
     /** Center-to-center spacing of packed pegs: leaves just room for the ball. */
-    static final float SPACING = 0.074f;
+    static final float SPACING = 0.074f * SIZE;
 
-    static final String[] BOARD_NAMES = {"Twin Slides", "The Valley", "Rolling Hills",
-            "Switchback", "Gem", "Halo", "Ripples", "Funnel"};
+    /** Center-to-center spacing of pegs in a tight chain: nearly touching, a wall of pegs. */
+    static final float TIGHT = 2 * PEG_R + 0.0035f;
+
+    static final String[] BOARD_NAMES = {"Twin Slides", "Bullseye", "The Valley", "Heart",
+            "Rolling Hills", "Spiral", "Switchback", "Star", "Gem", "Flower Patch", "Halo",
+            "Rainbow", "Ripples", "Smiley", "Funnel", "Diamonds", "Pinwheel", "Checkers",
+            "Hourglass", "Crown"};
 
     private PegBits() {
     }
@@ -35,6 +45,8 @@ final class PegBits {
         boolean brick;
         /** 0 blue, 1 gold, 2 green, 3 purple. */
         int kind;
+        /** Pegs in the same chain (above 0) may sit nearly touching each other. */
+        int chain;
         boolean hit;
     }
 
@@ -143,25 +155,61 @@ final class PegBits {
                 bd.twinSlides();
                 break;
             case 1:
-                bd.valley();
+                bd.bullseye();
                 break;
             case 2:
-                bd.hills();
+                bd.valley();
                 break;
             case 3:
-                bd.switchback();
+                bd.heart();
                 break;
             case 4:
-                bd.gem();
+                bd.hills();
                 break;
             case 5:
-                bd.halo();
+                bd.spiral();
                 break;
             case 6:
+                bd.switchback();
+                break;
+            case 7:
+                bd.star();
+                break;
+            case 8:
+                bd.gem();
+                break;
+            case 9:
+                bd.flowers();
+                break;
+            case 10:
+                bd.halo();
+                break;
+            case 11:
+                bd.rainbow();
+                break;
+            case 12:
                 bd.ripples();
                 break;
-            default:
+            case 13:
+                bd.smiley();
+                break;
+            case 14:
                 bd.funnel();
+                break;
+            case 15:
+                bd.diamonds();
+                break;
+            case 16:
+                bd.pinwheel();
+                break;
+            case 17:
+                bd.checkers();
+                break;
+            case 18:
+                bd.hourglass();
+                break;
+            default:
+                bd.crown();
                 break;
         }
         // Colors: gold to clear, two green, and one purple that moves every shot.
@@ -229,17 +277,72 @@ final class PegBits {
 
         /** Adds a round peg unless it would crowd something already there. */
         void peg(float x, float y) {
-            if (x < 0.05f || x > 0.95f || y < top - 0.02f || y > bottom + 0.02f) return;
+            peg(x, y, 0);
+        }
+
+        /**
+         * Adds a round peg. Pegs of the same chain (above 0) may sit nearly touching, which
+         * is what lets shapes be drawn in pegs; against everything else there is either a
+         * clear gap the ball fits through, or no peg.
+         */
+        boolean peg(float x, float y, int chain) {
+            if (x < 0.05f || x > 0.95f || y < top - 0.02f || y > bottom + 0.02f) return false;
             for (Peg p : out) {
                 float room = clearance(p, x, y) - PEG_R;
-                // Either a clear gap the ball fits through, or nothing.
                 float need = p.brick ? BALL_R * 2.3f : SPACING - 2 * PEG_R - 0.004f;
-                if (room < need) return;
+                if (chain > 0 && p.chain == chain) need = 0.002f;
+                if (room < need) return false;
             }
             Peg p = new Peg();
             p.x = x;
             p.y = y;
+            p.chain = chain;
             out.add(p);
+            return true;
+        }
+
+        private int chains;
+
+        /** Starts a new chain and returns its number. */
+        int newChain() {
+            return ++chains;
+        }
+
+        /**
+         * Strings pegs along a curve, gap apart center to center (TIGHT for a solid line of
+         * pegs). All of them belong to the chain given.
+         */
+        void string(Curve c, float from, float to, float gap, int chain) {
+            int steps = 800;
+            float px = c.x(from), py = c.y(from), run = gap;
+            for (int i = 0; i <= steps; i++) {
+                float t = from + (to - from) * i / steps;
+                float x = c.x(t), y = c.y(t);
+                run += (float) Math.hypot(x - px, y - py);
+                px = x;
+                py = y;
+                if (run >= gap) {
+                    if (peg(x, y, chain)) run = 0;
+                }
+            }
+        }
+
+        /** Part of a circle (angles in degrees, 0 pointing right, 90 down), in tight pegs. */
+        void arc(final float cx, final float cy, final float r, float a0, float a1, int chain) {
+            string(new Curve() {
+                public float x(float t) {
+                    return cx + r * (float) Math.cos(t);
+                }
+
+                public float y(float t) {
+                    return cy + r * (float) Math.sin(t);
+                }
+            }, (float) Math.toRadians(a0), (float) Math.toRadians(a1), TIGHT, chain);
+        }
+
+        /** A straight line of tight pegs. */
+        void row(float x0, float y0, float x1, float y1, int chain) {
+            string(line(x0, y0, x1, y1), 0, 1, TIGHT, chain);
         }
 
         /** Fills a region with pegs in staggered rows. */
@@ -251,6 +354,19 @@ final class PegBits {
                 for (float x = x0 + off; x <= x1 + 1e-4f; x += SPACING) {
                     if (keep == null || keep.in(x, y)) peg(x, y);
                 }
+            }
+        }
+
+        /**
+         * Sprinkles loose pegs over the board, wider apart than a packed fill, so a shape
+         * drawn in tight pegs stands out instead of being buried.
+         */
+        void sprinkle() {
+            float gap = SPACING * 1.5f, rowGap = gap * 0.866f;
+            int row = 0;
+            for (float y = top; y <= bottom + 1e-4f; y += rowGap, row++) {
+                float off = (row % 2) * gap / 2f;
+                for (float x = 0.09f + off; x <= 0.92f; x += gap) peg(x, y);
             }
         }
 
@@ -465,6 +581,224 @@ final class PegBits {
             bricks(line(0.95f, y0, 0.6f, y1), 0, 1);
             fill(0.08f, 0.92f, top, top + span * 0.4f, null);
             fill(0.12f, 0.88f, top + span * 0.68f, bottom, null);
+        }
+
+        // ---------- boards drawn in tight pegs ----------
+
+        /** Three rings, each with openings in different places, loose pegs between. */
+        void bullseye() {
+            float r = Math.min(0.4f, span * 0.44f);
+            arc(0.5f, mid, r, 115, 245, newChain());
+            arc(0.5f, mid, r, -65, 65, newChain());
+            arc(0.5f, mid, r * 0.72f, 20, 160, newChain());
+            arc(0.5f, mid, r * 0.72f, 200, 340, newChain());
+            arc(0.5f, mid, r * 0.44f, 110, 250, newChain());
+            arc(0.5f, mid, r * 0.44f, -70, 70, newChain());
+            arc(0.5f, mid, r * 0.17f, 100, 440, newChain());
+            sprinkle();
+        }
+
+        /** A heart outlined in pegs, open at the top dip, with loose pegs inside and out. */
+        void heart() {
+            final float s = Math.min(0.026f, span * 0.028f);
+            final float cy = mid - span * 0.04f;
+            Curve c = new Curve() {
+                public float x(float t) {
+                    return 0.5f + s * 16 * (float) Math.pow(Math.sin(t), 3);
+                }
+
+                public float y(float t) {
+                    return cy - s * (13 * (float) Math.cos(t) - 5 * (float) Math.cos(2 * t)
+                            - 2 * (float) Math.cos(3 * t) - (float) Math.cos(4 * t));
+                }
+            };
+            int a = newChain(), b = newChain();
+            string(c, 0.28f, 2.9f, TIGHT, a);
+            string(c, (float) (2 * Math.PI - 2.9f), (float) (2 * Math.PI - 0.28f), TIGHT, b);
+            sprinkle();
+        }
+
+        /** One long spiral of pegs winding out from the middle. */
+        void spiral() {
+            final float turns = 3.3f;
+            final float rMax = Math.min(0.42f, span * 0.46f);
+            Curve c = new Curve() {
+                public float x(float t) {
+                    return 0.5f + rMax * t * (float) Math.cos(t * turns * 2 * Math.PI);
+                }
+
+                public float y(float t) {
+                    return mid + rMax * t * (float) Math.sin(t * turns * 2 * Math.PI);
+                }
+            };
+            // Broken into runs so the ball can get in and out of the arms.
+            float at = 0.1f;
+            while (at < 1) {
+                float len = 0.09f + 0.05f * (1 - at);
+                string(c, at, Math.min(1, at + len), TIGHT, newChain());
+                at += len + 0.028f;
+            }
+            sprinkle();
+        }
+
+        /** A five-pointed star outlined in pegs, with gaps at the inner corners. */
+        void star() {
+            float ro = Math.min(0.42f, span * 0.44f), ri = ro * 0.42f;
+            float[] px = new float[10], py = new float[10];
+            for (int i = 0; i < 10; i++) {
+                double ang = -Math.PI / 2 + i * Math.PI / 5;
+                float r = i % 2 == 0 ? ro : ri;
+                px[i] = 0.5f + r * (float) Math.cos(ang);
+                py[i] = mid + r * (float) Math.sin(ang);
+            }
+            for (int i = 0; i < 10; i++) {
+                int j = (i + 1) % 10;
+                // Each side stops short of the inner corner, leaving a way through.
+                float a = i % 2 == 0 ? 0f : 0.2f, b = i % 2 == 0 ? 0.8f : 1f;
+                row(px[i] + (px[j] - px[i]) * a, py[i] + (py[j] - py[i]) * a,
+                        px[i] + (px[j] - px[i]) * b, py[i] + (py[j] - py[i]) * b,
+                        newChain());
+            }
+            sprinkle();
+        }
+
+        /** Little flowers: a peg with six more packed tight around it, on a loose grid. */
+        void flowers() {
+            float gap = 0.185f;
+            int rowN = 0;
+            for (float y = top + 0.07f; y <= bottom - 0.03f; y += gap * 0.8f, rowN++) {
+                float off = rowN % 2 == 0 ? 0 : gap / 2;
+                for (float x = 0.14f + off; x <= 0.88f; x += gap) {
+                    int c = newChain();
+                    peg(x, y, c);
+                    for (int k = 0; k < 6; k++) {
+                        double ang = k * Math.PI / 3 + (rowN % 2) * Math.PI / 6;
+                        peg(x + TIGHT * (float) Math.cos(ang), y + TIGHT * (float) Math.sin(ang), c);
+                    }
+                }
+            }
+            sprinkle();
+        }
+
+        /** Four arches stacked like a rainbow, each a solid line of pegs. */
+        void rainbow() {
+            float cy = top + span * 0.72f;
+            float r0 = Math.min(0.43f, span * 0.6f);
+            for (int i = 0; i < 5; i++) {
+                float r = r0 - i * 0.07f;
+                if (r < 0.1f) break;
+                // Each arch has a gap, in a different place, so there's a way to the middle.
+                float cut = 200 + 28 * i + (i % 2) * 60;
+                arc(0.5f, cy, r, 182, cut - 6, newChain());
+                arc(0.5f, cy, r, cut + 6, 358, newChain());
+            }
+            fill(0.08f, 0.92f, top, top + span * 0.2f, null);
+            fill(0.08f, 0.92f, cy + 0.06f, bottom, null);
+            fill(0.42f, 0.58f, cy - 0.1f, cy, null);
+        }
+
+        /** A face: a ring, two eyes and a smile, all in pegs. */
+        void smiley() {
+            float r = Math.min(0.41f, span * 0.45f);
+            arc(0.5f, mid, r, -80, 80, newChain());
+            arc(0.5f, mid, r, 100, 260, newChain());
+            for (float ex : new float[]{0.5f - r * 0.4f, 0.5f + r * 0.4f}) {
+                int e = newChain();
+                arc(ex, mid - r * 0.3f, 0.05f, 0, 360, e);
+                arc(ex, mid - r * 0.3f, 0.05f - TIGHT, 0, 360, e);
+                peg(ex, mid - r * 0.3f, e);
+            }
+            arc(0.5f, mid + r * 0.02f, r * 0.58f, 25, 155, newChain());
+            sprinkle();
+        }
+
+        /** Diamond outlines in a staggered grid, each with one corner left open. */
+        void diamonds() {
+            float gx = 0.25f, gy = 0.235f, sz = 0.085f;
+            int rowN = 0;
+            for (float y = top + 0.12f; y <= bottom - 0.08f; y += gy, rowN++) {
+                float off = rowN % 2 == 0 ? 0 : gx / 2;
+                for (float x = 0.21f + off; x <= 0.82f; x += gx) {
+                    int c = newChain();
+                    // Left, right and bottom corners joined; the top is the way in.
+                    row(x - sz * 0.25f, y - sz * 0.75f, x - sz, y, c);
+                    row(x - sz, y, x, y + sz, c);
+                    row(x, y + sz, x + sz, y, c);
+                    row(x + sz, y, x + sz * 0.25f, y - sz * 0.75f, c);
+                }
+            }
+            sprinkle();
+        }
+
+        /** Curved arms sweeping out from a hub, like a pinwheel. */
+        void pinwheel() {
+            final float rMax = Math.min(0.42f, span * 0.46f);
+            int hub = newChain();
+            arc(0.5f, mid, 0.045f, 0, 360, hub);
+            for (int k = 0; k < 6; k++) {
+                final double start = k * 2 * Math.PI / 6;
+                string(new Curve() {
+                    public float x(float t) {
+                        float r = 0.11f + (rMax - 0.11f) * t;
+                        return 0.5f + r * (float) Math.cos(start + t * 1.5f);
+                    }
+
+                    public float y(float t) {
+                        float r = 0.11f + (rMax - 0.11f) * t;
+                        return mid + r * (float) Math.sin(start + t * 1.5f);
+                    }
+                }, 0, 1, TIGHT, newChain());
+            }
+            sprinkle();
+        }
+
+        /** Solid three-by-three blocks of pegs on a checkerboard, loose pegs between. */
+        void checkers() {
+            float cell = 0.165f;
+            int rowN = 0;
+            for (float y = top + 0.08f; y <= bottom - 0.06f; y += cell, rowN++) {
+                for (float x = 0.14f + (rowN % 2) * cell; x <= 0.9f; x += cell * 2) {
+                    int c = newChain();
+                    for (int i = -1; i <= 1; i++) {
+                        for (int j = -1; j <= 1; j++) peg(x + i * TIGHT, y + j * TIGHT, c);
+                    }
+                }
+            }
+            sprinkle();
+        }
+
+        /** Two peg triangles tip to tip, with a narrow neck between them. */
+        void hourglass() {
+            float half = 0.4f, neck = 0.07f;
+            float yTop = top + span * 0.08f, yBot = bottom - span * 0.06f;
+            row(0.5f - half, yTop, 0.5f - neck, mid - 0.02f, newChain());
+            row(0.5f + half, yTop, 0.5f + neck, mid - 0.02f, newChain());
+            row(0.5f - neck, mid + 0.02f, 0.5f - half, yBot, newChain());
+            row(0.5f + neck, mid + 0.02f, 0.5f + half, yBot, newChain());
+            // Sand: loose pegs inside the top and bottom bulbs, and down the sides.
+            sprinkle();
+        }
+
+        /** A crown: a zigzag of pegs with a jewel on each point and a band underneath. */
+        void crown() {
+            float yBase = top + span * 0.6f, yPeak = top + span * 0.22f;
+            float yValley = yBase - span * 0.12f;
+            float[] xs = {0.1f, 0.235f, 0.37f, 0.5f, 0.63f, 0.765f, 0.9f};
+            for (int i = 0; i + 1 < xs.length; i++) {
+                boolean down = i % 2 == 0;
+                float ax = xs[i], ay = down ? yPeak : yValley;
+                float bx = xs[i + 1], by = down ? yValley : yPeak;
+                // Each side stops short of the valley, so the ball can drop through there.
+                float f0 = down ? 0f : 0.2f, f1 = down ? 0.8f : 1f;
+                row(ax + (bx - ax) * f0, ay + (by - ay) * f0, ax + (bx - ax) * f1,
+                        ay + (by - ay) * f1, newChain());
+            }
+            for (float x : new float[]{0.1f, 0.37f, 0.63f, 0.9f}) {
+                arc(x, yPeak - 0.065f, 0.032f, 0, 360, newChain());
+            }
+            row(0.1f, yBase, 0.43f, yBase, newChain());
+            row(0.57f, yBase, 0.9f, yBase, newChain());
+            sprinkle();
         }
 
         private static Curve line(final float x0, final float y0, final float x1,

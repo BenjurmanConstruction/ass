@@ -284,6 +284,35 @@ final class TheoryData {
         return out;
     }
 
+    private static Rating.Track[][] records;
+    private static int recordsDay;
+    private static final Object RECORDS = new Object();
+
+    /**
+     * The track records behind the odds, worked out once a day (a couple of hundred past
+     * days are rebuilt, which takes a few seconds). Call off the main thread. Null if there
+     * is no reading yet.
+     */
+    static Rating.Track[][] records() {
+        Theory.In in = lastIn;
+        if (in == null) return null;
+        synchronized (RECORDS) {
+            int day = Theory.ymd(in.now);
+            if (records == null || recordsDay != day) {
+                records = Theory.records(in, 250);
+                recordsDay = day;
+            }
+            return records;
+        }
+    }
+
+    /** Clears the saved track records, after the weights change. */
+    static void forgetRecords() {
+        synchronized (RECORDS) {
+            records = null;
+        }
+    }
+
     /** What the newest reading was built from (for the track record), or null. */
     static Theory.In inputs() {
         return lastIn;
@@ -300,7 +329,8 @@ final class TheoryData {
             if (x.startsWith("Today") || x.startsWith("Before the open")) firstPlay = x;
         }
         Prefs.putString(c, LAST, now + "\t" + out.score + "\t" + out.regime + "\t" + out.day
-                + "\t" + firstPlay.replace('\t', ' ').replace('\n', ' '));
+                + "\t" + firstPlay.replace('\t', ' ').replace('\n', ' ') + "\t"
+                + out.three.replace('\t', ' ') + "\t" + out.take.replace('\t', ' '));
         Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("America/New_York"));
         cal.setTimeInMillis(now);
         int dow = cal.get(Calendar.DAY_OF_WEEK);

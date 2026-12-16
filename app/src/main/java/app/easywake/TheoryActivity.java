@@ -26,7 +26,36 @@ public class TheoryActivity extends Activity {
     private LinearLayout body;
     private Theory.Out out;
     private String note = "";
-    private boolean busy, visible;
+    private boolean busy, visible, oddsBusy;
+    private TextView oddsView;
+    private String oddsText = "";
+
+    /** Rebuilds the past year once a day to say what followed days that scored like this. */
+    private void loadOdds() {
+        if (oddsBusy || out == null) return;
+        oddsBusy = true;
+        final Theory.Out now = out;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Rating.Track[][] t = TheoryData.records();
+                final String week = t == null ? "" : Theory.odds(t[0],
+                        now.scores[Theory.WEEK], 5);
+                final String big = t == null ? "" : Theory.odds(t[1], now.scores[Theory.BIG], 20);
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        oddsBusy = false;
+                        oddsText = week.isEmpty() && big.isEmpty()
+                                ? "Not enough history loaded to give odds."
+                                : (week.isEmpty() ? "" : "This week's score: " + week)
+                                + (big.isEmpty() ? "" : "\n\nBig picture: " + big);
+                        if (oddsView != null) oddsView.setText(oddsText);
+                    }
+                });
+            }
+        }).start();
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -79,6 +108,7 @@ public class TheoryActivity extends Activity {
                     public void run() {
                         busy = false;
                         if (o.ok) {
+                            if (out != o) oddsText = "";
                             out = o;
                             note = "";
                         } else {
@@ -145,13 +175,47 @@ public class TheoryActivity extends Activity {
         if (!note.isEmpty()) body.addView(Ui.text(this, note, 13, Ui.SUB), Ui.full(this, 10));
         if (out == null) return;
 
-        // The verdict.
+        // The verdict: three scores, then what they add up to.
         LinearLayout top = card(null);
-        TextView score = Ui.text(this, Rating.signed(out.score), 44, tint(out.score));
-        score.setTypeface(Ui.light());
-        top.addView(score);
-        top.addView(Ui.text(this, out.label + "  (−100 bearish to +100 bullish)", 14,
-                tint(out.score)));
+        for (int h = 0; h < 3; h++) {
+            int sc = out.scores[h];
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout left = new LinearLayout(this);
+            left.setOrientation(LinearLayout.VERTICAL);
+            left.addView(Ui.text(this, h == Theory.TODAY ? out.todayName : Theory.H_NAME[h],
+                    13, Ui.SUB));
+            TextView lab = Ui.text(this, sc == Theory.NONE ? "Market closed, nothing to read"
+                    : Rating.label(sc), sc == Theory.NONE ? 14 : 18, sc == Theory.NONE
+                    ? Ui.SUB : tint(sc));
+            lab.setTypeface(Ui.medium());
+            left.addView(lab);
+            row.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+            if (sc != Theory.NONE) {
+                TextView num = Ui.text(this, Rating.signed(sc), 30, tint(sc));
+                num.setTypeface(Ui.light());
+                row.addView(num);
+            }
+            top.addView(row, Ui.full(this, h == 0 ? 0 : 10));
+        }
+        top.addView(Ui.text(this, "Big picture is weeks to months, this week is the next few "
+                + "days. \u2212100 is as bearish as it gets, +100 as bullish.", 11, Ui.SUB),
+                Ui.full(this, 8));
+        top.addView(Ui.text(this, out.take, 15, Ui.TEXT), Ui.full(this, 12));
+        if (out.agreeOf > 0) {
+            int neutral = out.agreeOf - out.agree - out.against;
+            String conf = out.against == 0 && out.agree >= out.agreeOf - 1 ? "High agreement"
+                    : out.against >= 2 || out.agree <= 1 ? "Low agreement" : "Mixed agreement";
+            top.addView(Ui.text(this, conf + ": of the " + out.agreeOf + " sides of the market "
+                    + "(trend, breadth, fear and credit, the economy), " + out.agree
+                    + " back this week's read, " + out.against + " point the other way"
+                    + (neutral > 0 ? ", " + neutral + " neutral" : "") + ".", 13,
+                    out.against == 0 ? Ui.SUB : Ui.DANGER), Ui.full(this, 8));
+        }
+        oddsView = Ui.text(this, oddsText.isEmpty() ? "Working out the odds from the past "
+                + "year..." : oddsText, 13, Ui.SUB);
+        top.addView(oddsView, Ui.full(this, 8));
+        if (oddsText.isEmpty()) loadOdds();
         TextView regime = Ui.text(this, out.regime, 20, Ui.TEXT);
         regime.setTypeface(Ui.medium());
         top.addView(regime, Ui.full(this, 12));
@@ -177,21 +241,37 @@ public class TheoryActivity extends Activity {
             bullets(lv, out.levels, "•");
         }
 
-        // What the score is made of.
-        LinearLayout parts = card("WHAT THE SCORE IS MADE OF");
-        double total = 0;
-        for (Theory.Part p : out.parts) total += p.weight;
-        for (Theory.Part p : out.parts) {
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView name = Ui.text(this, p.name, 15, Ui.TEXT);
-            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-            row.addView(Ui.text(this, Rating.signed(p.score), 16, tint(p.score)));
-            parts.addView(row, Ui.full(this, 12));
-            parts.addView(Ui.text(this, String.format(Locale.US, "%.0f%% of the score",
-                    p.weight / total * 100), 11, Ui.SUB));
-            for (String x : p.lines) {
-                parts.addView(Ui.text(this, x, 13, Ui.SUB), Ui.full(this, 3));
+        // What the scores are made of: five buckets, each with its parts.
+        LinearLayout parts = card("WHAT THE SCORES ARE MADE OF");
+        parts.addView(Ui.text(this, "Parts are averaged inside their group first, then the "
+                + "groups are combined in fixed shares, so nothing is counted twice.", 11,
+                Ui.SUB), Ui.full(this, 4));
+        for (int b = 0; b < out.buckets.length; b++) {
+            Theory.Bucket bk = out.buckets[b];
+            if (bk == null || bk.parts.isEmpty()) continue;
+            TextView head = Ui.text(this, bk.name.toUpperCase(Locale.US), 13, Ui.TEXT);
+            head.setTypeface(Ui.medium());
+            parts.addView(head, Ui.full(this, 18));
+            StringBuilder sb = new StringBuilder();
+            for (int h = 0; h < 3; h++) {
+                if (bk.score[h] == Theory.NONE || Theory.SHARE[h][b] <= 0
+                        || out.scores[h] == Theory.NONE) continue;
+                sb.append(sb.length() == 0 ? "" : "   \u00b7   ").append(h == Theory.TODAY
+                        ? out.todayName : Theory.H_NAME[h]).append(' ')
+                        .append(Rating.signed(bk.score[h])).append(String.format(Locale.US,
+                                " (%.0f%% of it)", Theory.SHARE[h][b]));
+            }
+            parts.addView(Ui.text(this, sb.toString(), 12, Ui.SUB), Ui.full(this, 2));
+            for (Theory.Part p : bk.parts) {
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView name = Ui.text(this, p.name, 15, Ui.TEXT);
+                row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                row.addView(Ui.text(this, Rating.signed(p.score), 16, tint(p.score)));
+                parts.addView(row, Ui.full(this, 10));
+                for (String x : p.lines) {
+                    parts.addView(Ui.text(this, x, 13, Ui.SUB), Ui.full(this, 3));
+                }
             }
         }
 
@@ -315,14 +395,15 @@ public class TheoryActivity extends Activity {
     private void proof() {
         final Theory.In in = TheoryData.inputs();
         if (in == null) return;
-        note = "Checking the score against the last 200 trading days...";
+        note = "Checking the scores against the last 250 trading days...";
         busy = true;
         rebuild();
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final String one = words(Rating.trackText(Theory.backtest(in, 200, 1), 1));
-                final String five = words(Rating.trackText(Theory.backtest(in, 200, 5), 5));
+                Rating.Track[][] t = TheoryData.records();
+                final String one = t == null ? "" : words(Rating.trackText(t[0], 5));
+                final String five = t == null ? "" : words(Rating.trackText(t[1], 20));
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -332,13 +413,15 @@ public class TheoryActivity extends Activity {
                         rebuild();
                         new AlertDialog.Builder(TheoryActivity.this)
                                 .setTitle("Market Theory track record")
-                                .setMessage("THE NEXT DAY\n" + one + "\n\n5 DAYS LATER\n" + five
-                                        + "\n\nHow this works: for each of the last 200 "
+                                .setMessage("THIS WEEK'S SCORE, AGAINST 5 DAYS LATER\n" + one
+                                        + "\n\nBIG PICTURE SCORE, AGAINST 20 DAYS LATER\n"
+                                        + five
+                                        + "\n\nHow this works: for each of the last 250 "
                                         + "trading days the score is rebuilt from only what "
                                         + "was known at that day's close, then compared "
                                         + "with what the S&P 500 did next. Today's tape and "
                                         + "the report reactions are left out because they "
-                                        + "can't be rebuilt. 200 days is a small sample and "
+                                        + "can't be rebuilt. 250 days is a small sample and "
                                         + "the past doesn't promise the future."
                                         + (tuned() ? " The weights were tuned on these same "
                                         + "days, so this record flatters the score." : ""))
@@ -393,6 +476,7 @@ public class TheoryActivity extends Activity {
                                                         int which) {
                                         Prefs.putString(TheoryActivity.this, "theoryW",
                                                 Theory.tuningText(t.mult));
+                                        TheoryData.forgetRecords();
                                         load(0);
                                     }
                                 })
@@ -402,6 +486,7 @@ public class TheoryActivity extends Activity {
                                     public void onClick(android.content.DialogInterface d,
                                                         int which) {
                                         Prefs.putString(TheoryActivity.this, "theoryW", "");
+                                        TheoryData.forgetRecords();
                                         load(0);
                                     }
                                 })

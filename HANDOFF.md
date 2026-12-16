@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v69**.
+- Latest release: **v70**.
 
 ## Standing rules
 
@@ -776,6 +776,33 @@ live feeds; each fails quietly and is named in the red "didn't load" line.**
   (`TheoryX.fedContract`, e.g. `ZQG27.CBT`) against FRED `DFF`; odds assume a quarter-point
   move. Scored only on the week's drift. The contract ticker format is the least certain
   piece here.
+
+## v70: Market Theory scoring rebuilt (three scores, five buckets)
+
+The old score was one weighted average of every part. Problems: it mixed months with hours,
+counted breadth five times, read extremes as "more bearish", and shifted when a feed failed.
+- **Three scores** (`Out.scores[BIG|WEEK|TODAY]`, `Theory.NONE` when unreadable): big picture
+  (weeks to months), this week (days), today (the session, or "Next open" from futures and
+  overseas when shut). `Out.score` is the This-week score (history, front page, brief).
+- **Five buckets** (`Theory.B_*`, `BUCKET[key]`): trend, breadth, fear/credit/risk appetite,
+  economy/news/calendar, the tape. Parts are averaged inside a bucket (weights
+  `BASE x MULT x SAYS[key][horizon]`), then buckets combine with fixed shares
+  (`Theory.SHARE`). The trend part was split in two: `K_TREND` (long: 200-day, 50 over 200,
+  distance from the high) and new `K_SWING` (the daily setup rating).
+- **Extremes rule** (`Out.extreme`): VIX 28+ (or VIX over VIX3M) with 20% or fewer stocks over
+  their 50-day is a washout; VIX 12.5 or less with 88%+ is overheated. The fear and breadth
+  buckets are then capped at -25 / +25 in the This-week score only, and the playbook leads
+  with it.
+- **Agreement** (`Out.agree/against/agreeOf`): how many of the four non-tape buckets back
+  this week's lean.
+- **Odds**: `Theory.records(in, 250)` rebuilds the past year once a day
+  (`TheoryData.records`, a few seconds, off the main thread) and `Theory.odds` says how
+  often the S&P was higher 5 days (This week) and 20 days (Big picture) after days in the
+  same band.
+- `Out.take` is the one-sentence synthesis; `Out.three` the three scores on a line (front
+  page card, morning brief). Saved-summary line gained two fields at the end; old ones still
+  parse.
+- Tests: `TTheory` 51 checks (bucket double-counting, a failed feed, washout, odds).
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

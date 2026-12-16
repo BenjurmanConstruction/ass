@@ -227,6 +227,7 @@ final class TheoryX {
         double a = 100.0 * over50 / n, b = 100.0 * over20 / n, d = 100.0 * adv / n;
         p.score = (int) Math.round((a * 2 - 100) * 0.45 + (b * 2 - 100) * 0.3
                 + (d * 2 - 100) * 0.15 + clamp((highs - lows) * 8.0 / n) * 100 * 0.1);
+        p.extra = a;
         p.lines.add(f("%.0f%% are above their 50-day average, %.0f%% above their 20-day", a, b));
         p.lines.add(f("%d rose in the last session and %d fell. %d at a three-month high, "
                 + "%d at a three-month low", adv, n - adv, highs, lows));

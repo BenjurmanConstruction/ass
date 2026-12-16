@@ -250,10 +250,16 @@ public class MainActivity extends Activity {
                 new java.util.Date(at)) + (System.currentTimeMillis() - at > 20 * 3600000L
                 ? ", " + new java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(
                 new java.util.Date(at)) : ""), 11, Ui.SUB));
-        TextView line = Ui.text(this, Rating.label(score) + " " + Rating.signed(score)
-                + "   \u2022   " + f[2], 16, col);
+        // Newer readings carry the three scores and a one-line take.
+        boolean three = f.length >= 7 && !f[5].isEmpty();
+        TextView line = Ui.text(this, three ? f[5] : Rating.label(score) + " "
+                + Rating.signed(score) + "   \u2022   " + f[2], three ? 14 : 16, col);
         theory.addView(line, Ui.full(this, 2));
-        theory.addView(Ui.text(this, f[3], 13, Ui.TEXT), Ui.full(this, 2));
+        theory.addView(Ui.text(this, three ? f[2] + "  \u00b7  " + f[3] : f[3], 13, Ui.TEXT),
+                Ui.full(this, 2));
+        if (three && !f[6].isEmpty()) {
+            theory.addView(Ui.text(this, f[6], 12, Ui.SUB), Ui.full(this, 4));
+        }
         if (!f[4].isEmpty()) {
             TextView play = Ui.text(this, f[4], 12, Ui.SUB);
             play.setMaxLines(3);

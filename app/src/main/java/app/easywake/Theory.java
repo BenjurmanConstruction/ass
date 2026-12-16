@@ -60,17 +60,71 @@ final class Theory {
     static final int K_TREND = 0, K_BREADTH = 1, K_FEAR = 2, K_APPETITE = 3, K_RATES = 4,
             K_TAPE = 5, K_NEWS = 6, K_FUTURES = 7, K_SEASON = 8, K_WIDE = 9, K_MACRO = 10,
             K_ROTATION = 11, K_CREDIT = 12, K_CROSS = 13, K_GLOBAL = 14, K_INTRA = 15,
-            K_FED = 16;
+            K_FED = 16, K_SWING = 17;
     static final String[] K_NAME = {"Trend of the indexes", "Sector breadth", "Fear (the VIX)",
             "Risk appetite", "Rates and the dollar", "Today's tape", "Reaction to reports",
             "Overnight futures", "Calendar habits", "Breadth across the S&P 500",
             "The economy's numbers", "Sector rotation", "Bonds and credit",
             "Oil, metals and Bitcoin", "Overseas markets", "Breadth right now",
-            "Fed expectations"};
+            "Fed expectations", "Short-term trend of the indexes"};
     /** Each part's normal share of the score. */
-    static final double[] BASE = {30, 14, 20, 15, 5, 10, 5, 8, 3, 12, 6, 6, 6, 5, 5, 8, 3};
+    static final double[] BASE = {30, 14, 20, 15, 5, 10, 5, 8, 3, 12, 6, 6, 6, 5, 5, 8, 3, 30};
+
+    // ------------------------------------------------------------------ how the scores are built
+    //
+    // Three scores, because one number can't say "strong uptrend having a bad day":
+    //   BIG   the big picture, weeks to months
+    //   WEEK  this week, the next few days
+    //   TODAY the session that's on (or the next open, from futures and overseas)
+    // Every part sits in one of five buckets. Parts are averaged inside their bucket first,
+    // then the buckets are combined with fixed shares, so five different measures of
+    // breadth can't outvote the trend, and a feed that fails to load can't swing the total.
+
+    static final int BIG = 0, WEEK = 1, TODAY = 2;
+    static final String[] H_NAME = {"Big picture", "This week", "Today"};
+    static final int B_TREND = 0, B_BREADTH = 1, B_FEAR = 2, B_MACRO = 3, B_TAPE = 4;
+    static final String[] B_NAME = {"Trend", "Breadth", "Fear, credit and risk appetite",
+            "Economy, news and calendar", "The tape"};
+    /** Each bucket's share of each score (rows BIG, WEEK, TODAY). */
+    static final double[][] SHARE = {
+            {40, 25, 25, 10, 0},
+            {35, 25, 25, 15, 0},
+            {0, 25, 10, 10, 55}};
+    /** Which bucket each part (by key) belongs to. */
+    static final int[] BUCKET = {B_TREND, B_BREADTH, B_FEAR, B_FEAR, B_MACRO, B_TAPE, B_MACRO,
+            B_TAPE, B_MACRO, B_BREADTH, B_MACRO, B_BREADTH, B_FEAR, B_FEAR, B_TAPE, B_BREADTH,
+            B_MACRO, B_TREND};
+    /** How much each part (by key) says about each horizon: {BIG, WEEK, TODAY}. */
+    static final double[][] SAYS = {
+            {1, 0.25, 0},     // long trend of the indexes
+            {1, 0.5, 0},      // sector breadth
+            {0.6, 1, 0.5},    // the VIX
+            {0.7, 1, 0},      // risk appetite
+            {0.4, 1, 0},      // rates and the dollar
+            {0, 0, 1},        // today's tape
+            {0, 1, 0.3},      // reaction to reports
+            {0, 0, 1},        // overnight futures
+            {0, 0.3, 1},      // calendar habits
+            {0.7, 1, 0.3},    // breadth across the S&P 500
+            {1, 0.3, 0},      // the economy's numbers
+            {1, 0.5, 0},      // sector rotation
+            {1, 0.3, 0},      // bonds and credit
+            {0.6, 0.6, 0},    // oil, metals and Bitcoin
+            {0, 0, 1},        // overseas markets
+            {0, 0, 1},        // breadth right now
+            {0, 1, 0},        // Fed expectations
+            {0.25, 1, 0}};    // short-term trend of the indexes
+
+    static final int NONE = Integer.MIN_VALUE;
+
+    /** One bucket's reading for each horizon (NONE where it has nothing to say). */
+    static final class Bucket {
+        String name = "";
+        final int[] score = {NONE, NONE, NONE};
+        final List<Part> parts = new ArrayList<>();
+    }
     /** Multipliers on BASE: 1 is normal. Set from saved tuning with setTuning(). */
-    static final double[] MULT = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    static final double[] MULT = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 
     static void setTuning(String raw) {
         java.util.Arrays.fill(MULT, 1);
@@ -96,13 +150,29 @@ final class Theory {
         int key;
         int score;
         double weight;
+        /** A raw figure some rules need (breadth: percent of stocks over their 50-day). */
+        double extra = Double.NaN;
         final List<String> lines = new ArrayList<>();
     }
 
     static final class Out {
         boolean ok;
         String why = "";
+        /** The headline number: the This-week score. */
         int score;
+        /** The three scores, by horizon (NONE if one can't be read). */
+        final int[] scores = {NONE, NONE, NONE};
+        /** "Today", or "Next open" when it's read from futures and overseas alone. */
+        String todayName = "Today";
+        final Bucket[] buckets = new Bucket[B_NAME.length];
+        /** How many buckets lean the same way as this week's score, out of how many. */
+        int agree, agreeOf, against;
+        /** +1 fear and breadth are washed out together, -1 everything is overheated. */
+        int extreme;
+        /** One sentence putting the three scores together. */
+        String take = "";
+        /** The three scores on one line. */
+        String three = "";
         String label = "", regime = "", regimeWhy = "", day = "", dayWhy = "", headline = "";
         /** The S&P's usual daily swing implied by the VIX, in percent (NaN if no VIX). */
         double swing = Double.NaN;
@@ -188,43 +258,57 @@ final class Theory {
 
     // ------------------------------------------------------------------ the parts
 
-    /** Where the four indexes sit on their daily charts. */
-    private static Part trend(In in, Out out) {
-        Part p = new Part();
-        p.name = "Trend of the indexes";
+    /**
+     * Where the four indexes sit on their daily charts: {the long trend (the 200-day, the
+     * 50 over the 200, distance from the high), the short-term trend (the daily setup
+     * rating)}. Null if no index loaded.
+     */
+    private static Part[] trend(In in, Out out) {
+        Part p = new Part(), q = new Part();
+        p.name = "Long trend of the indexes";
         p.key = K_TREND;
-        double sum = 0;
-        int n = 0, bull = 0, bear = 0;
+        q.name = "Short-term trend of the indexes";
+        q.key = K_SWING;
+        double sum = 0, swing = 0, wsum = 0;
+        int n = 0, bull = 0, bear = 0, over200 = 0;
         for (int i = 0; i < INDEX.length; i++) {
             MarketData.Series s = in.index[i];
             if (!has(s, 210)) continue;
             Rating.Result r = Rating.rate(s, false);
             if (!r.ok) continue;
             double px = last(s), m50 = sma(s, 50), m200 = sma(s, 200);
-            double lt = (px > m200 ? 50 : -50) + (m50 > m200 ? 50 : -50);
-            double sc = 0.6 * r.score + 0.4 * lt;
-            sum += sc * (i == 0 ? 1.5 : 1);
-            n++;
-            if (sc >= 25) bull++;
-            else if (sc <= -25) bear++;
             double hi = 0;
             for (int k = Math.max(0, s.hi.length - 252); k < s.hi.length; k++) {
                 hi = Math.max(hi, s.hi[k]);
             }
-            out.indexNotes.add(f("%s  %s\n%s %s  ·  %s\n%.1f%% off its 52-week high, %s "
+            double off = (hi - px) / hi * 100;
+            double lt = (px > m200 ? 35 : -35) + (m50 > m200 ? 35 : -35)
+                    + clamp((7.5 - off) / 7.5) * 30;
+            double w = i == 0 ? 1.5 : 1;
+            sum += lt * w;
+            swing += r.score * w;
+            wsum += w;
+            n++;
+            if (px > m200) over200++;
+            if (r.score >= 25) bull++;
+            else if (r.score <= -25) bear++;
+            out.indexNotes.add(f("%s  %s\n%s %s  \u00b7  %s\n%.1f%% off its 52-week high, %s "
                             + "its 50-day (%s) and %s its 200-day (%s)", INDEX_NAME[i], px(px),
                     Rating.label(r.score), Rating.signed(r.score), Rating.setup(r),
-                    (hi - px) / hi * 100, px > m50 ? "above" : "below", px(m50),
+                    off, px > m50 ? "above" : "below", px(m50),
                     px > m200 ? "above" : "below", px(m200)));
         }
         if (n == 0) return null;
-        p.score = (int) Math.round(sum / (n + (has(in.index[0], 210) ? 0.5 : 0)));
-        p.lines.add(bull + " of " + n + " indexes lean bullish, " + bear + " bearish");
+        p.score = (int) Math.round(sum / wsum);
+        q.score = (int) Math.round(swing / wsum);
+        p.lines.add(over200 + " of " + n + " indexes are above their 200-day average");
+        q.lines.add(bull + " of " + n + " indexes rate bullish on the daily chart, " + bear
+                + " bearish");
         if (bull > 0 && bear > 0) {
-            p.lines.add("The indexes disagree with each other, which usually means a "
+            q.lines.add("The indexes disagree with each other, which usually means a "
                     + "pickier, choppier market");
         }
-        return p;
+        return new Part[]{p, q};
     }
 
     /** How many parts of the market are joining in. */
@@ -246,6 +330,7 @@ final class Theory {
             if (last(s) > sma(s, 200)) over200++;
         }
         if (n >= 6) {
+            p.extra = 100.0 * over50 / n;
             sum += (2.0 * over50 / n - 1) * 100 * 0.45 + (2.0 * over200 / n - 1) * 100 * 0.2;
             w += 0.65;
             p.lines.add(over50 + " of " + n + " sectors are above their 50-day average, "
@@ -631,12 +716,14 @@ final class Theory {
 
     static Out read(In in) {
         Out out = new Out();
-        Part trend = trend(in, out);
-        if (trend == null) {
+        Part[] both = trend(in, out);
+        if (both == null) {
             out.why = "The index prices didn't load. Check the internet and try again.";
             return out;
         }
+        Part trend = both[0];
         out.parts.add(trend);
+        out.parts.add(both[1]);
         Part b = breadth(in, out);
         if (b != null) out.parts.add(b);
         Part fear = fear(in, out);
@@ -703,15 +790,7 @@ final class Theory {
         if (cx != null) out.parts.add(cx);
         else if (in.live) out.missing.add("oil, metals and Bitcoin");
 
-        double sum = 0, w = 0;
-        for (Part p : out.parts) {
-            // weight starts as an optional scale (the tape counts less when shut).
-            p.weight = (p.weight > 0 ? p.weight : 1) * BASE[p.key] * MULT[p.key];
-            sum += p.score * p.weight;
-            w += p.weight;
-        }
-        out.score = (int) Math.round(sum / w);
-        out.label = Rating.label(out.score);
+        combine(in, out, fear);
         regime(in, out, trend.score, b == null ? 0 : b.score);
         dayType(out, tape, wait);
         playbook(in, out, tape, wait);
@@ -719,10 +798,133 @@ final class Theory {
             TheoryX.options(in.opt, tape != null && !Double.isNaN(tape.last) ? tape.last
                     : last(in.spy), out);
         }
-        out.headline = out.label + " " + Rating.signed(out.score) + ". " + out.regime + ". "
-                + out.day + ".";
+        if (out.extreme > 0) {
+            out.play.add(0, "Washed out: fear is extreme and almost nothing is above its "
+                    + "50-day average. Sharp bounces usually start from readings like this. "
+                    + "Shorts are late here, and long-term buyers start scaling in.");
+        } else if (out.extreme < 0) {
+            out.careful.add(0, "Overheated: fear is very low and almost everything is above "
+                    + "its 50-day average. Pullbacks usually start from readings like this, "
+                    + "so it's a poor spot to chase.");
+        }
+        StringBuilder head = new StringBuilder();
+        for (int h = 0; h < 3; h++) {
+            if (out.scores[h] == NONE) continue;
+            head.append(head.length() == 0 ? "" : "  \u00b7  ").append(h == TODAY
+                    ? out.todayName : H_NAME[h]).append(' ')
+                    .append(Rating.label(out.scores[h]).toLowerCase(Locale.US)).append(' ')
+                    .append(Rating.signed(out.scores[h]));
+        }
+        out.three = head.toString();
+        out.headline = head + ". " + out.regime + ". " + out.day + ".";
         out.ok = true;
         return out;
+    }
+
+    /**
+     * Turns the parts into bucket scores and the three horizon scores, applies the washout
+     * and overheated rules to the This-week score, counts how many buckets agree, and writes
+     * the one-sentence take.
+     */
+    private static void combine(In in, Out out, Part fear) {
+        for (int b = 0; b < out.buckets.length; b++) {
+            out.buckets[b] = new Bucket();
+            out.buckets[b].name = B_NAME[b];
+        }
+        double[][] sum = new double[B_NAME.length][3], wt = new double[B_NAME.length][3];
+        double over50 = Double.NaN;
+        for (Part p : out.parts) {
+            // weight starts as an optional scale (the tape counts less when shut).
+            double scale = p.weight > 0 ? p.weight : 1;
+            p.weight = scale * BASE[p.key] * MULT[p.key];
+            int b = BUCKET[p.key];
+            out.buckets[b].parts.add(p);
+            for (int h = 0; h < 3; h++) {
+                double w = p.weight * SAYS[p.key][h];
+                sum[b][h] += p.score * w;
+                wt[b][h] += w;
+            }
+            if (p.key == K_WIDE && !Double.isNaN(p.extra)) over50 = p.extra;
+            else if (p.key == K_BREADTH && Double.isNaN(over50)) over50 = p.extra;
+        }
+        // Extremes: when fear and breadth are stretched together the crowd is usually
+        // wrong-footed, so they stop adding to the This-week score in that direction.
+        double vix = has(in.vix, 1) ? last(in.vix) : Double.NaN;
+        boolean stress = has(in.vix, 1) && has(in.vix3m, 1) && vix / last(in.vix3m) >= 1;
+        if (!Double.isNaN(vix) && !Double.isNaN(over50)) {
+            if ((vix >= 28 || stress) && over50 <= 20) out.extreme = 1;
+            else if (vix <= 12.5 && over50 >= 88) out.extreme = -1;
+        }
+        for (int b = 0; b < B_NAME.length; b++) {
+            for (int h = 0; h < 3; h++) {
+                if (wt[b][h] <= 0) continue;
+                double v = sum[b][h] / wt[b][h];
+                if (h == WEEK && (b == B_FEAR || b == B_BREADTH)) {
+                    if (out.extreme > 0) v = Math.max(v, -25);
+                    if (out.extreme < 0) v = Math.min(v, 25);
+                }
+                out.buckets[b].score[h] = (int) Math.round(v);
+            }
+        }
+        // Today only exists if something is actually reading the tape or the next open.
+        boolean tapeOn = out.buckets[B_TAPE].score[TODAY] != NONE;
+        for (int h = 0; h < 3; h++) {
+            if (h == TODAY && !tapeOn) continue;
+            double s = 0, w = 0;
+            for (int b = 0; b < B_NAME.length; b++) {
+                if (out.buckets[b].score[h] == NONE || SHARE[h][b] <= 0) continue;
+                s += out.buckets[b].score[h] * SHARE[h][b];
+                w += SHARE[h][b];
+            }
+            if (w > 0) out.scores[h] = (int) Math.round(s / w);
+        }
+        boolean session = false;
+        for (Part p : out.parts) session |= p.key == K_TAPE && p.name.startsWith("Today");
+        out.todayName = session ? "Today" : "Next open";
+        out.score = out.scores[WEEK] == NONE ? 0 : out.scores[WEEK];
+        out.label = Rating.label(out.score);
+        int side = out.score >= 10 ? 1 : out.score <= -10 ? -1 : 0;
+        for (int b = 0; b < B_TAPE; b++) {
+            int v = out.buckets[b].score[WEEK];
+            if (v == NONE) continue;
+            out.agreeOf++;
+            int sd = v >= 10 ? 1 : v <= -10 ? -1 : 0;
+            if (sd == side) out.agree++;
+            else if (sd == -side && side != 0) out.against++;
+        }
+        out.take = take(out);
+    }
+
+    private static String take(Out out) {
+        int big = out.scores[BIG], week = out.scores[WEEK], today = out.scores[TODAY];
+        int b = big == NONE ? 0 : big >= 25 ? 1 : big <= -25 ? -1 : 0;
+        int w = week == NONE ? 0 : week >= 25 ? 1 : week <= -25 ? -1 : 0;
+        String s;
+        if (b > 0) {
+            s = w > 0 ? "Trend and momentum agree: the bulls have it."
+                    : w < 0 ? "An uptrend under pressure: a pullback inside a bull market. "
+                    + "Dips are for buying once they stop falling, not for shorting."
+                    : "A bullish backdrop that's drifting this week.";
+        } else if (b < 0) {
+            s = w < 0 ? "Trend and momentum agree: the bears have it."
+                    : w > 0 ? "A rally inside a downtrend: tradeable, but don't trust it yet."
+                    : "A bearish backdrop that's pausing this week.";
+        } else {
+            s = w > 0 ? "No big trend, but this week leans up: trade it as a swing, not a "
+                    + "new bull run." : w < 0 ? "No big trend, and this week leans down."
+                    : "No trend on any time frame: range rules, smaller trades.";
+        }
+        if (today != NONE && week != NONE) {
+            int t = today >= 25 ? 1 : today <= -25 ? -1 : 0;
+            int lean = w != 0 ? w : b;
+            if (t != 0 && lean != 0) {
+                s += t == lean ? " " + out.todayName + " is going the same way."
+                        : " " + out.todayName + " is going against it.";
+            }
+        }
+        if (out.extreme > 0) s += " Fear and breadth are washed out together.";
+        if (out.extreme < 0) s += " Everything is overheated together.";
+        return s;
     }
 
     static final String R_CALM = "Calm uptrend", R_NERVOUS = "Uptrend with nerves",
@@ -945,6 +1147,65 @@ final class Theory {
         return o;
     }
 
+    /**
+     * What happened after days that scored like today, from a backtest's bands: how often
+     * the S&P was higher ahead days later and by how much, against any day. "" if the
+     * backtest is empty.
+     */
+    static String odds(Rating.Track[] t, int score, int ahead) {
+        if (t == null || t.length == 0 || score == NONE) return "";
+        Rating.Track all = t[t.length - 1], mine = t[Rating.band(score)];
+        if (all.count < 40) return "";
+        String span = ahead == 1 ? "the next day" : ahead + " trading days later";
+        if (mine.count < 8) {
+            return "Only " + mine.count + " of the last " + all.count + " days scored like "
+                    + "this, too few to give odds. On any day the S&P was higher " + span
+                    + f(" %.0f%% of the time.", all.upRate());
+        }
+        return f("On the %d days out of the last %d that scored like this, the S&P was "
+                        + "higher %s %.0f%% of the time, average %+.1f%%. On any day: %.0f%%, "
+                        + "%+.1f%%.", mine.count, all.count, span, mine.upRate(), mine.avg,
+                all.upRate(), all.avg);
+    }
+
+    /**
+     * Both track records in one pass over the last days trading days: {this week's score
+     * against 5 days ahead, the big picture against 20 days ahead}.
+     */
+    static Rating.Track[][] records(In in, int days) {
+        int[] ahead = {5, 20}, hz = {WEEK, BIG};
+        Rating.Track[][] t = new Rating.Track[2][Rating.BANDS.length + 1];
+        double[][] sum = new double[2][Rating.BANDS.length + 1];
+        for (int j = 0; j < 2; j++) {
+            for (int i = 0; i < t[j].length; i++) {
+                t[j][i] = new Rating.Track();
+                t[j][i].name = i < Rating.BANDS.length ? Rating.BANDS[i] : "Any day (baseline)";
+            }
+        }
+        MarketData.Series s = in.index[0];
+        if (!has(s, 260)) return t;
+        int n = s.values.length;
+        for (int k = Math.max(215, n - 5 - days); k < n - 5; k++) {
+            Out o = read(asOf(in, k));
+            if (!o.ok) continue;
+            for (int j = 0; j < 2; j++) {
+                if (k + ahead[j] >= n || o.scores[hz[j]] == NONE) continue;
+                double move = (s.values[k + ahead[j]] / s.values[k] - 1) * 100;
+                for (int b : new int[]{Rating.band(o.scores[hz[j]]), Rating.BANDS.length}) {
+                    t[j][b].count++;
+                    if (move > 0) t[j][b].up++;
+                    sum[j][b] += move;
+                }
+            }
+        }
+        for (int j = 0; j < 2; j++) {
+            for (int i = 0; i < t[j].length; i++) {
+                t[j][i].avg = t[j][i].count == 0 ? 0 : sum[j][i] / t[j][i].count;
+            }
+        }
+        return t;
+    }
+
     /** What tuning found: new multipliers and a sentence per part. */
     static final class Tuning {
         double[] mult = new double[BASE.length];
@@ -1012,6 +1273,11 @@ final class Theory {
      * text as the setup rating's track record.
      */
     static Rating.Track[] backtest(In in, int days, int ahead) {
+        return backtest(in, days, ahead, WEEK);
+    }
+
+    /** The same for one of the three scores (BIG or WEEK; TODAY can't be rebuilt). */
+    static Rating.Track[] backtest(In in, int days, int ahead, int horizon) {
         Rating.Track[] t = new Rating.Track[Rating.BANDS.length + 1];
         for (int i = 0; i < t.length; i++) {
             t[i] = new Rating.Track();
@@ -1025,7 +1291,8 @@ final class Theory {
             Out o = read(asOf(in, k));
             if (!o.ok) continue;
             double move = (s.values[k + ahead] / s.values[k] - 1) * 100;
-            for (int b : new int[]{Rating.band(o.score), Rating.BANDS.length}) {
+            if (o.scores[horizon] == NONE) continue;
+            for (int b : new int[]{Rating.band(o.scores[horizon]), Rating.BANDS.length}) {
                 t[b].count++;
                 if (move > 0) t[b].up++;
                 sum[b] += move;

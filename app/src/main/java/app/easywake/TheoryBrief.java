@@ -75,7 +75,8 @@ final class TheoryBrief {
         if (nm == null) return;
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Market Theory",
                 NotificationManager.IMPORTANCE_DEFAULT));
-        StringBuilder text = new StringBuilder(out.day).append(". ");
+        StringBuilder text = new StringBuilder(out.take).append(' ').append(out.regime)
+                .append(". ").append(out.day).append(". ");
         for (String x : out.play) {
             if (x.startsWith("Today") || x.startsWith("Before the open")) text.append(x).append(' ');
         }
@@ -90,8 +91,7 @@ final class TheoryBrief {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_alarm)
-                .setContentTitle("Market Theory: " + out.label + " " + Rating.signed(out.score)
-                        + "  ·  " + out.regime)
+                .setContentTitle("Market Theory: " + out.three)
                 .setContentText(text.toString())
                 .setStyle(new Notification.BigTextStyle().bigText(text.toString()))
                 .setAutoCancel(true)

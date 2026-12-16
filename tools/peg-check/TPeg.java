@@ -38,7 +38,7 @@ public class TPeg {
         check("twenty boards", boards == 20);
         for (int lvl = 1; lvl <= boards; lvl++) {
             String name = PegBits.BOARD_NAMES[lvl - 1];
-            for (float h : new float[]{1.45f, 1.65f, 1.85f}) {
+            for (float h : new float[]{1.65f, 2.6f, 3.0f, 3.3f}) {
                 List<PegBits.Peg> pegs = new ArrayList<>();
                 PegBits.build(lvl, h, new Random(7), pegs);
                 int round = 0, gold = 0, green = 0, purple = 0, tight = 0;
@@ -57,22 +57,23 @@ public class TPeg {
                         boolean same = p.chain > 0 && p.chain == q.chain;
                         if (same && g < 0.01f) tight++;
                         // Pegs of different chains must leave room for the ball.
-                        if (!same && !p.brick && !q.brick && g < 2 * PegBits.BALL_R + 0.002f) {
+                        if (!same && !p.brick && !q.brick && g < 2 * PegBits.BALL_R * 1.08f) {
                             squeeze = true;
                         }
                     }
                 }
                 String tag = name + " at height " + h;
-                check(tag + ": 100 to 460 pieces (" + pegs.size() + ")", pegs.size() >= 100
-                        && pegs.size() <= 460);
+                check(tag + ": 100 to 1100 pieces (" + pegs.size() + ")", pegs.size() >= 100
+                        && pegs.size() <= 1100);
                 check(tag + ": nothing overlaps", !overlap);
                 check(tag + ": everything is on the board", !outside);
                 check(tag + ": separate shapes leave room for the ball", !squeeze);
                 check(tag + ": gold " + gold + ", green " + green + ", purple " + purple,
-                        gold >= 15 && green == 2 && purple == 1);
-                if (h == 1.65f) {
+                        gold >= 15 && (green == 2 || green == 4) && purple == 1);
+                if (h == 3.0f) {
                     // Fire 120 balls across the cannon's range; how many get through?
                     int through = 0, stuck = 0, touched = 0;
+                    float seconds = 0;
                     Random r = new Random(3);
                     for (int shot = 0; shot < 120; shot++) {
                         for (PegBits.Peg p : pegs) p.hit = false;
@@ -80,12 +81,12 @@ public class TPeg {
                         PegBits.Ball b = new PegBits.Ball();
                         b.x = 0.5f + (float) Math.sin(angle) * 0.05f;
                         b.y = 0.1f + (float) Math.cos(angle) * 0.05f;
-                        b.vx = (float) Math.sin(angle) * 1.5f;
-                        b.vy = (float) Math.cos(angle) * 1.5f;
+                        b.vx = (float) Math.sin(angle) * 1.0f;
+                        b.vy = (float) Math.cos(angle) * 1.0f;
                         final int[] hits = {0};
                         float quiet = 0;
                         boolean out = false;
-                        for (int step = 0; step < 60000; step++) {
+                        for (int step = 0; step < 150000; step++) {
                             final int before = hits[0];
                             PegBits.step(b, pegs, 0.002f, new PegBits.Hits() {
                                 public void hit(PegBits.Peg p) {
@@ -100,6 +101,7 @@ public class TPeg {
                                 quiet = 0;
                                 stuck++;
                             }
+                            seconds += 0.002f;
                             if (b.y > h) {
                                 out = true;
                                 break;
@@ -109,13 +111,13 @@ public class TPeg {
                         touched += hits[0];
                         PegBits.build(lvl, h, new Random(7), pegs);
                     }
-                    System.out.printf("      %-14s %3d pieces, %2d tight pairs, 120 shots: "
-                            + "%3d through, %2d needed the unstick rule, %.1f pegs a shot%n",
-                            name, pegs.size(), tight, through, stuck, touched / 120f);
+                    System.out.printf("      %-14s %3d pieces, %3d tight pairs, 120 shots: "
+                            + "%3d through, %3d unstick rules, %.1f pegs a shot, %.1f s a shot%n",
+                            name, pegs.size(), tight, through, stuck, touched / 120f,
+                            seconds / 120f);
                     check(tag + ": every ball gets through", through == 120);
                     check(tag + ": a shot lights several pegs", touched / 120f >= 4);
-                    boolean drawn = lvl % 2 == 0 || lvl > 16;
-                    check(tag + ": shape boards really use tight pegs", !drawn || tight >= 20);
+                    check(tag + ": tall maps carry tight-peg shapes", tight >= 20);
                     if (dir != null) draw(pegs, h, new File(dir, String.format("%02d-%s.png",
                             lvl, name.replace(' ', '-'))));
                 }

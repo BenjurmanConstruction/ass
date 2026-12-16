@@ -1752,9 +1752,12 @@ public class CasinoActivity extends Activity {
         private int active = -1;
         private float downY;
         private final RectF resetBtn = new RectF(), quitBtn = new RectF();
-        private String msg = "Press on a pin and slide up. Find the stiff one.";
+        private String msg = "Slide a pin up. The stiff one turns amber: lift it into the gap.";
         private boolean finished;
         private float left, colW, range;
+        private long lastTick;
+        /** Pins that sprang back when let go, so a springy one can be told from the stiff one. */
+        private final boolean[] springy = new boolean[8];
 
         LockView(Context c, String label, LockPick lock, Runnable done) {
             super(c);
@@ -1822,9 +1825,17 @@ public class CasinoActivity extends Activity {
                         78 * d, p);
                 p.setTypeface(Typeface.DEFAULT);
             }
-            postInvalidateDelayed(120);
+            // While a finger rests on the stiff pin in the gap, it sets itself after a moment.
+            long nowMs = android.os.SystemClock.uptimeMillis();
+            float tick = lastTick == 0 ? 0 : Math.min(0.1f, (nowMs - lastTick) / 1000f);
+            lastTick = nowMs;
+            if (active >= 0 && !finished && lock.hold(active, tick)) {
+                active = -1;
+                pinSet();
+            }
+            postInvalidateDelayed(active >= 0 ? 30 : 120);
 
-            float lockW = Math.min(w * 0.7f, lock.pins * 74 * d);
+            float lockW = Math.min(w * 0.78f, lock.pins * 84 * d);
             left = (w - lockW) / 2;
             colW = lockW / lock.pins;
             float top = 80 * d;
@@ -1840,8 +1851,10 @@ public class CasinoActivity extends Activity {
             c.rotate(turn * 3, w / 2f, (shear + bottom) / 2);
             c.drawRect(left - 6 * d, shear, left + lockW + 6 * d, bottom - 10 * d, p);
             c.restore();
-            p.setColor(0x66000000);
-            c.drawRect(left - 14 * d, shear - 1 * d, left + lockW + 14 * d, shear + 1 * d, p);
+            // The shear line, drawn bright: a pin is right when its join sits on this line.
+            p.setColor(0xFFFFF2C0);
+            c.drawRect(left - 14 * d, shear - 1.5f * d, left + lockW + 14 * d, shear + 1.5f * d,
+                    p);
             float keyBase = bottom - 22 * d;
             for (int i = 0; i < lock.pins; i++) {
                 float cx = left + colW * (i + 0.5f);
@@ -1854,7 +1867,20 @@ public class CasinoActivity extends Activity {
                 float keyLen = (keyBase - shear) - lock.target[i] * range * 1.25f;
                 float kb = keyBase - lift;
                 float kt = kb - keyLen;
-                p.setColor(lock.set[i] ? 0xFF6FD08A : 0xFFD8B04A);
+                boolean stiff = i == active && i == lock.binding() && lock.lift[i] > 0.04f;
+                boolean gap = lock.inGap(i);
+                if (gap) {
+                    // In the gap: a green glow that fills as the hold counts down.
+                    p.setColor(0x556FD08A);
+                    c.drawRoundRect(new RectF(cx - pw, kt - 8 * d, cx + pw, kb + 8 * d), 10 * d,
+                            10 * d, p);
+                    p.setColor(0xFF6FD08A);
+                    c.drawRect(cx - pw, shear - 3 * d, cx - pw + 2 * pw * lock.holdProgress(),
+                            shear + 3 * d, p);
+                }
+                p.setColor(lock.set[i] || gap ? 0xFF6FD08A : stiff ? 0xFFFF9A30
+                        : i < springy.length && springy[i] && !lock.set[i] ? 0xFF8F7A3A
+                        : 0xFFD8B04A);
                 c.drawRoundRect(new RectF(cx - pw / 2, kt, cx + pw / 2, kb), 6 * d, 6 * d, p);
                 float driverLen = range * 0.9f;
                 p.setColor(lock.overset && i == lock.binding() ? 0xFFE05050 : 0xFFC8CCD4);
@@ -1882,14 +1908,36 @@ public class CasinoActivity extends Activity {
             p.setTypeface(Typeface.DEFAULT_BOLD);
             resetBtn.set(16 * d, h - 60 * d, 196 * d, h - 20 * d);
             quitBtn.set(w - 136 * d, h - 60 * d, w - 16 * d, h - 20 * d);
-            p.setColor(lock.overset ? 0xFFE6B869 : 0x55FFFFFF);
+            p.setColor(0x55FFFFFF);
             c.drawRoundRect(resetBtn, 20 * d, 20 * d, p);
-            p.setColor(lock.overset ? 0xFF1A120C : 0xFFFFFFFF);
-            c.drawText("Let off pressure", resetBtn.centerX(), resetBtn.centerY() + 5 * d, p);
+            p.setColor(0xFFFFFFFF);
+            c.drawText("Start over", resetBtn.centerX(), resetBtn.centerY() + 5 * d, p);
             p.setColor(0x55FFFFFF);
             c.drawRoundRect(quitBtn, 20 * d, 20 * d, p);
             p.setColor(0xFFFFFFFF);
             c.drawText("Give up", quitBtn.centerX(), quitBtn.centerY() + 5 * d, p);
+        }
+
+        /** A pin just set: say so, and open the lock if it was the last one. */
+        private void pinSet() {
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            Sfx.play(CasinoActivity.this, Sfx.CLICK);
+            // What was springy before may be the stiff one now.
+            java.util.Arrays.fill(springy, false);
+            msg = lock.open() ? "Open." : "Set. " + (lock.pins - lock.bound) + " to go. Find "
+                    + "the next stiff one.";
+            invalidate();
+            if (lock.open() && !finished) {
+                finished = true;
+                Sfx.play(CasinoActivity.this, Sfx.WIN);
+                postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        closeLock();
+                        done.run();
+                    }
+                }, 500);
+            }
         }
 
         @Override
@@ -1900,7 +1948,8 @@ public class CasinoActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     if (resetBtn.contains(x, y)) {
                         lock.reset();
-                        msg = "Pressure off. All pins dropped. Start again.";
+                        java.util.Arrays.fill(springy, false);
+                        msg = "All pins dropped. Start again.";
                         invalidate();
                         return true;
                     }
@@ -1919,51 +1968,50 @@ public class CasinoActivity extends Activity {
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (active < 0) return true;
-                    float h = (downY - y) / (range * 1.25f);
+                    // A long, gentle slide: twice the finger travel for the same lift, so the
+                    // gap is easy to stop in.
+                    float h = (downY - y) / (range * 2.2f);
                     int ev = lock.push(active, h);
                     if (ev == LockPick.CLICK) {
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                         Sfx.play(CasinoActivity.this, Sfx.CLICK);
+                        msg = "In the gap. Hold it there, or let go.";
                     } else if (ev == LockPick.JAM) {
                         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                        if (!owns("propicks") && rnd.nextFloat() < 0.35f) {
+                        active = -1;
+                        if (!owns("propicks") && rnd.nextFloat() < 0.15f) {
                             Prefs.putInt(CasinoActivity.this, PICKS, picks() - 1);
                             Sfx.play(CasinoActivity.this, Sfx.LOSE);
-                            msg = "Jammed, and your pick snapped. Let off the pressure.";
+                            msg = "Pushed too far and the pick snapped. One pin slipped back.";
                             if (picks() <= 0) {
                                 closeLock();
                                 overlay.show("Out of lockpicks. The pawn shop sells them.");
                                 return true;
                             }
                         } else {
-                            msg = "Overset: that pin went too far. Let off the pressure.";
+                            msg = "Too far: it slipped, and the last pin dropped with it. "
+                                    + "The rest held.";
                         }
+                    } else if (active == lock.binding() && !lock.inGap(active)
+                            && lock.lift[active] > 0.04f) {
+                        msg = "This one's stiff. Ease it up to the bright line.";
                     }
                     invalidate();
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     if (active >= 0) {
+                        int was = active;
+                        boolean wasStiff = was == lock.binding();
                         boolean set = lock.release(active);
-                        if (set) {
-                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                            Sfx.play(CasinoActivity.this, Sfx.CLICK);
-                            msg = lock.open() ? "Open." : "Set. " + (lock.pins - lock.bound)
-                                    + " to go.";
-                        }
                         active = -1;
-                        invalidate();
-                        if (lock.open()) {
-                            finished = true;
-                            Sfx.play(CasinoActivity.this, Sfx.WIN);
-                            postDelayed(new Runnable() {
-                                @Override
-                                public void run() {
-                                    closeLock();
-                                    done.run();
-                                }
-                            }, 500);
+                        if (set) {
+                            pinSet();
+                        } else if (!wasStiff && was < springy.length) {
+                            springy[was] = true;
+                            msg = "Springy: not that one yet. Try another.";
                         }
+                        invalidate();
                     }
                     return true;
                 default:

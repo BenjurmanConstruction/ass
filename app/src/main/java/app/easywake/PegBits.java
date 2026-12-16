@@ -21,11 +21,14 @@ final class PegBits {
     /** Half the thickness of a brick. */
     static final float BRICK_R = 0.0155f * SIZE;
     static final float BALL_R = 0.0155f * SIZE;
-    static final float GRAVITY = 1.75f;
+    /** Pull on the ball, in board widths per second squared. Lower is floatier. */
+    static final float GRAVITY = 1.2f;
+    /** How much of its speed the ball keeps when it bounces off a peg, and off a brick. */
+    static final float PEG_BOUNCE = 0.86f, BRICK_BOUNCE = 0.5f;
     /** Length of one brick, end to end. */
     static final float BRICK_LEN = 0.062f * SIZE;
     /** Center-to-center spacing of packed pegs: leaves just room for the ball. */
-    static final float SPACING = 0.074f * SIZE;
+    static final float SPACING = 2 * PEG_R + 2 * BALL_R * 1.16f;
 
     /** Center-to-center spacing of pegs in a tight chain: nearly touching, a wall of pegs. */
     static final float TIGHT = 2 * PEG_R + 0.0035f;
@@ -47,12 +50,17 @@ final class PegBits {
         int kind;
         /** Pegs in the same chain (above 0) may sit nearly touching each other. */
         int chain;
+        /** Seconds left of the little swell a peg does when it's hit (drawing only). */
+        float pop;
         boolean hit;
     }
 
     static final class Ball {
         float x, y, vx, vy;
         float slowFor;
+        /** Where the ball has just been (x, y pairs, newest first), for the streak behind it. */
+        final float[] trail = new float[28];
+        int trailN;
     }
 
     /** A ball that touches nothing new for this long pops what it lit and drops on. */
@@ -126,8 +134,10 @@ final class PegBits {
             if (along < 0) {
                 // Bricks are softer than pegs. A gentle touch doesn't bounce at all, so
                 // the ball stays on a ramp and rolls along it.
-                float bounce = p.brick ? 0.45f : 0.8f;
-                if (-along < 0.2f) bounce = 0;
+                float bounce = p.brick ? BRICK_BOUNCE : PEG_BOUNCE;
+                // Only bricks go dead under a gentle touch (that's what lets the ball roll
+                // down a ramp); a peg always kicks the ball back.
+                if (p.brick && -along < 0.2f) bounce = 0;
                 b.vx -= (1 + bounce) * along * nx;
                 b.vy -= (1 + bounce) * along * ny;
                 if (p.brick) {
@@ -149,8 +159,26 @@ final class PegBits {
     /** Builds a board into out (cleared first). h is the board's height in widths. */
     static void build(int lvl, float h, Random rnd, List<Peg> out) {
         out.clear();
-        Builder bd = new Builder(out, h);
-        switch ((lvl - 1) % BOARD_NAMES.length) {
+        int n = BOARD_NAMES.length;
+        if (h >= 2.2f) {
+            // A tall map is two patterns, one above the other: the level's own on top and
+            // a different one underneath.
+            float cut = 0.24f + (h - 0.44f) * 0.5f;
+            pattern((lvl - 1) % n, new Builder(out, 0.24f, cut - 0.035f, 0));
+            pattern((lvl - 1 + 7) % n, new Builder(out, cut + 0.035f, h - 0.2f, 1000));
+        } else {
+            pattern((lvl - 1) % n, new Builder(out, 0.24f, h - 0.2f, 0));
+        }
+        colour(lvl, rnd, out);
+    }
+
+    /** The name of the second pattern on a tall map. */
+    static String lowerName(int lvl) {
+        return BOARD_NAMES[(lvl - 1 + 7) % BOARD_NAMES.length];
+    }
+
+    private static void pattern(int which, Builder bd) {
+        switch (which) {
             case 0:
                 bd.twinSlides();
                 break;
@@ -212,13 +240,19 @@ final class PegBits {
                 bd.crown();
                 break;
         }
-        // Colors: gold to clear, two green, and one purple that moves every shot.
+    }
+
+    /** Colors: some to clear, a few green, and one bonus that moves every shot. */
+    private static void colour(int lvl, Random rnd, List<Peg> out) {
         List<Peg> pool = new ArrayList<>(out);
         java.util.Collections.shuffle(pool, rnd);
-        int gold = Math.min(pool.size() - 6, Math.min(25, 18 + lvl));
+        // Bigger maps carry more pegs to clear and more second-ball pegs.
+        boolean big = out.size() > 330;
+        int gold = Math.min(pool.size() - 6, Math.min(big ? 36 : 25, (big ? 26 : 18) + lvl));
+        int wantGreen = big ? 4 : 2;
         for (int i = 0; i < gold; i++) pool.get(i).kind = 1;
         int greens = 0;
-        for (int i = gold; i < pool.size() && greens < 2; i++) {
+        for (int i = gold; i < pool.size() && greens < wantGreen; i++) {
             // Green pegs launch a second ball, so keep them round.
             if (!pool.get(i).brick) {
                 pool.get(i).kind = 2;
@@ -254,13 +288,15 @@ final class PegBits {
         final float span;
         final float mid;
 
-        Builder(List<Peg> out, float h) {
+        /** Builds into the band of the board from top down to bottom. */
+        Builder(List<Peg> out, float top, float bottom, int firstChain) {
             this.out = out;
-            this.h = h;
-            top = 0.24f;
-            bottom = h - 0.2f;
+            this.h = bottom + 0.2f;
+            this.top = top;
+            this.bottom = bottom;
             span = bottom - top;
             mid = (top + bottom) / 2f;
+            chains = firstChain;
         }
 
         /** Distance from (x, y) to the nearest edge of a piece. */
@@ -289,7 +325,7 @@ final class PegBits {
             if (x < 0.05f || x > 0.95f || y < top - 0.02f || y > bottom + 0.02f) return false;
             for (Peg p : out) {
                 float room = clearance(p, x, y) - PEG_R;
-                float need = p.brick ? BALL_R * 2.3f : SPACING - 2 * PEG_R - 0.004f;
+                float need = p.brick ? BALL_R * 2.3f : BALL_R * 2 * 1.1f;
                 if (chain > 0 && p.chain == chain) need = 0.002f;
                 if (room < need) return false;
             }

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v72**.
+- Latest release: **v73**.
 
 ## Standing rules
 
@@ -841,6 +841,33 @@ counted breadth five times, read extremes as "more bearish", and shifted when a 
   separate shapes, and 120 shots per board all get through (with the game's own unstick
   rule). It also draws every board to a PNG. The backdrops are Android drawing code and were
   not rendered off the phone.
+
+## v73: Peg Pop feel and looks, tall scrolling maps; lockpicking reworked
+
+**Peg Pop** (owner: "feels like shit": ball too heavy, not bouncy, wants denser and bigger)
+- Physics: `GRAVITY` 1.75 -> 1.2, launch `SPEED` 1.2 -> 1.0, `PEG_BOUNCE` 0.8 -> 0.86, and a
+  peg now always bounces the ball (only bricks go dead under a gentle touch, for ramps).
+  Pegs themselves are fixed; they swell for a moment when hit (`Peg.pop`, drawing only).
+- Packed pegs sit one ball-width apart plus 16% (`SPACING`), down from about 32%.
+- **Tall maps**: the map is `BoardView.TALL` (1.8) screens high and carries two patterns, the
+  level's own over a second one (`PegBits.build` splits when h >= 2.2; `lowerName`). The
+  view follows the lowest ball (`camY`), returns to the cannon after the shot, and the
+  **Look** button steps it down the map for planning. Touch-to-aim accounts for the scroll.
+  More pegs to clear (up to 36), four green pegs, 12 balls a level, shot time limit 120 s.
+- Held arrows speed up to 8x over about a second and a half; a tap is still a fine nudge.
+- Looks: sparks off every hit, a streak behind the ball, points floating up from scoring
+  pegs, cleared pegs shrink away, red and pink pegs breathe a glow, a frame round the board.
+- `TPeg` (461 checks) now tests the tall maps; a simulated shot lights about 60 pegs and
+  lasts 20-25 s, which may need trimming once the owner has played it.
+
+**Lockpicking** (owner: "sucks bad"). `LockPick` + `CasinoActivity.LockView`:
+- The stiff pin turns amber while you push it, springy ones dim after they spring back, the
+  shear line is drawn bright, and a pin in the gap glows green.
+- Wider gap (`tol` 0.085-0.14), a longer finger slide for the same lift, and a pin held in
+  the gap sets by itself after `LockPick.HOLD` (0.3 s); letting go there still sets it too.
+- Pushing too far no longer jams the whole lock: that pin drops and the last set pin drops
+  with it (`slip`). Pick-snap chance 35% -> 15%. "Let off pressure" became "Start over".
+- Test: `tools/lock-check/TLock.java` (51 checks).
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

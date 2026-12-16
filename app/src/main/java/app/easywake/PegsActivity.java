@@ -36,7 +36,7 @@ import java.util.Random;
  * pegs. Clear every red peg before you run out of balls. Unlocked on the skill tree.
  */
 public class PegsActivity extends Activity {
-    private static final int BALLS = 10;
+    private static final int BALLS = 12;
     /** Most Knowledge Points this game can pay in one day. */
     private static final int DAILY_KP = 50;
     private static final String[] BOARD_NAMES = PegBits.BOARD_NAMES;
@@ -70,6 +70,17 @@ public class PegsActivity extends Activity {
                 showHow();
             }
         });
+        Button look = small("Look");
+        look.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                board.look();
+            }
+        });
+        LinearLayout.LayoutParams lk = new LinearLayout.LayoutParams(Ui.dp(this, 64),
+                Ui.dp(this, 40));
+        lk.rightMargin = Ui.dp(this, 6);
+        bar.addView(look, lk);
         bar.addView(how, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 40)));
         root.addView(bar, Ui.full(this, 0));
 
@@ -123,10 +134,14 @@ public class PegsActivity extends Activity {
         final Button bt = Ui.button(this, label, false);
         bt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         bt.setPadding(0, 0, 0, 0);
+        final int[] ticks = {0};
         final Runnable repeat = new Runnable() {
             @Override
             public void run() {
-                board.turn(dir * 0.012f);
+                // The longer the arrow is held, the faster it swings: up to eight times as
+                // fast after about a second and a half.
+                float fast = Math.min(8f, 1f + ticks[0]++ / 5f);
+                board.turn(dir * 0.012f * fast);
                 handler.postDelayed(this, 40);
             }
         };
@@ -136,8 +151,9 @@ public class PegsActivity extends Activity {
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) {
                     v.setPressed(true);
+                    ticks[0] = 0;
                     board.turn(dir * 0.006f);
-                    handler.postDelayed(repeat, 300);
+                    handler.postDelayed(repeat, 220);
                 } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                     v.setPressed(false);
                     handler.removeCallbacks(repeat);
@@ -165,7 +181,8 @@ public class PegsActivity extends Activity {
     private void paint() {
         info.setText(String.format(Locale.US, "Level %d: %s   •   Balls %d   •   Red "
                 + "%d   •   x%d   •   %,d", level,
-                BOARD_NAMES[(level - 1) % BOARD_NAMES.length], balls, board.goldLeft(),
+                BOARD_NAMES[(level - 1) % BOARD_NAMES.length] + " over "
+                        + PegBits.lowerName(level), balls, board.goldLeft(),
                 board.multiplier(), score));
     }
 
@@ -263,6 +280,11 @@ public class PegsActivity extends Activity {
                         + "Land a ball in the bucket for a free ball. When you hit the "
                         + "last red peg the ball slows down and drops into one of five "
                         + "bonus slots, worth up to 100,000.\n\n"
+                        + "The map is taller than the screen: the view follows the ball "
+                        + "down, and Look steps it down the map so you can plan a shot. "
+                        + "Hold an arrow and the aim swings faster the longer you hold; tap "
+                        + "it for a fine nudge, or just touch the board where you want to "
+                        + "aim.\n\n"
                         + "You get " + BALLS + " balls a level, and each ball left over "
                         + "is worth 1,000. When the game ends you earn 1 Knowledge Point "
                         + "per 10,000 points, up to 25 a game and " + DAILY_KP + " a day.")
@@ -275,7 +297,110 @@ public class PegsActivity extends Activity {
         private static final float PEG_R = PegBits.PEG_R;
         private static final float BRICK_R = PegBits.BRICK_R;
         private static final float BALL_R = PegBits.BALL_R;
-        private static final float SPEED = 1.2f;
+        private static final float SPEED = 1.0f;
+        /** The map is this many screens tall; the view scrolls to follow the ball. */
+        private static final float TALL = 1.8f;
+        // ---------- eye candy: sparks, floating scores, fading pegs ----------
+
+        /** A fleck thrown off a peg when the ball hits it. */
+        private final class Spark {
+            float x, y, vx, vy, life;
+            int color;
+        }
+
+        /** Points drifting up from a hit. */
+        private final class Rise {
+            float x, y, life;
+            String text;
+            int color;
+        }
+
+        /** A cleared peg, shrinking away. */
+        private final class Ghost {
+            PegBits.Peg peg;
+            float life;
+        }
+
+        private final List<Spark> sparks = new ArrayList<>();
+        private final List<Rise> rises = new ArrayList<>();
+        private final List<Ghost> ghosts = new ArrayList<>();
+        private long lastFrame;
+
+        private void burst(PegBits.Peg p, int points) {
+            float px = p.brick ? (p.x + p.x2) / 2 : p.x, py = p.brick ? (p.y + p.y2) / 2 : p.y;
+            int n = p.kind == 0 ? 5 : 10;
+            for (int i = 0; i < n && sparks.size() < 160; i++) {
+                Spark s = new Spark();
+                double a = rnd.nextFloat() * Math.PI * 2;
+                float v = 0.15f + rnd.nextFloat() * 0.35f;
+                s.x = px;
+                s.y = py;
+                s.vx = (float) Math.cos(a) * v;
+                s.vy = (float) Math.sin(a) * v - 0.15f;
+                s.life = 0.35f + rnd.nextFloat() * 0.3f;
+                s.color = colors[p.kind];
+                sparks.add(s);
+            }
+            if (points >= 100 && rises.size() < 24) {
+                Rise r = new Rise();
+                r.x = px;
+                r.y = py - PEG_R * 2;
+                r.life = 0.9f;
+                r.text = "+" + (points >= 1000 ? String.format(Locale.US, "%,d", points)
+                        : String.valueOf(points));
+                r.color = colors[p.kind];
+                rises.add(r);
+            }
+        }
+
+        /** Moves the sparks, scores and fading pegs on by dt seconds. */
+        private void animate(float dt) {
+            for (int i = sparks.size() - 1; i >= 0; i--) {
+                Spark s = sparks.get(i);
+                s.life -= dt;
+                if (s.life <= 0) {
+                    sparks.remove(i);
+                    continue;
+                }
+                s.vy += 0.9f * dt;
+                s.x += s.vx * dt;
+                s.y += s.vy * dt;
+            }
+            for (int i = rises.size() - 1; i >= 0; i--) {
+                Rise r = rises.get(i);
+                r.life -= dt;
+                r.y -= 0.07f * dt;
+                if (r.life <= 0) rises.remove(i);
+            }
+            for (int i = ghosts.size() - 1; i >= 0; i--) {
+                Ghost g = ghosts.get(i);
+                g.life -= dt;
+                if (g.life <= 0) ghosts.remove(i);
+            }
+        }
+
+        /** How far the view has scrolled down the map, in board widths. */
+        private float camY;
+        /** Where the Look button has parked the view (0 top, 1 middle, 2 bottom). */
+        private int lookAt;
+        private boolean returning;
+
+        /** The whole map's height in board widths. */
+        private float worldUnits() {
+            return heightUnits() * TALL;
+        }
+
+        private float maxCam() {
+            return Math.max(0, worldUnits() - heightUnits());
+        }
+
+        /** The Look button: step the view down the map to plan a shot, then back to the top. */
+        void look() {
+            if (shooting) return;
+            lookAt = (lookAt + 1) % 3;
+            returning = false;
+            invalidate();
+        }
         private static final float CANNON_Y = 0.07f;
         private static final float BUCKET_HALF = 0.13f;
         /**
@@ -579,7 +704,9 @@ public class PegsActivity extends Activity {
             flying.clear();
             shooting = false;
             fever = false;
-            PegBits.build(lvl, heightUnits(), rnd, pegs);
+            PegBits.build(lvl, worldUnits(), rnd, pegs);
+            camY = 0;
+            lookAt = 0;
             goldAtStart = Math.max(1, goldLeft());
             invalidate();
         }
@@ -603,7 +730,7 @@ public class PegsActivity extends Activity {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
                 float x = e.getX() / getWidth() - 0.5f;
-                float y = Math.max(0.03f, e.getY() / getWidth() - CANNON_Y);
+                float y = Math.max(0.03f, e.getY() / getWidth() + camY - CANNON_Y);
                 angle = Math.max(-1.35f, Math.min(1.35f, (float) Math.atan2(x, y)));
                 invalidate();
             }
@@ -620,6 +747,8 @@ public class PegsActivity extends Activity {
             flying.clear();
             flying.add(b);
             shooting = true;
+            lookAt = 0;
+            returning = false;
             fever = false;
             caught = false;
             feverBonus = 0;
@@ -643,11 +772,14 @@ public class PegsActivity extends Activity {
         private void hitPeg(PegBits.Peg p) {
             int before = multiplier();
             p.hit = true;
+            p.pop = 0.2f;
             lastNewHit = shotClock;
             shotHits++;
             int base = p.kind == 1 ? 100 : (p.kind == 3 ? 500 : 10);
             // A long run of pegs in one shot builds a combo on top of the multiplier.
-            shotPoints += base * before * (1 + shotHits / 5);
+            int gained = base * before * (1 + shotHits / 5);
+            shotPoints += gained;
+            burst(p, gained);
             Sfx.play(getContext(), Sfx.PEG);
             if (p.kind == 2) {
                 // Green: a second ball bursts out of the peg.
@@ -669,12 +801,23 @@ public class PegsActivity extends Activity {
 
         private void clearHit() {
             for (int i = pegs.size() - 1; i >= 0; i--) {
-                if (pegs.get(i).hit) pegs.remove(i);
+                if (pegs.get(i).hit) {
+                    if (ghosts.size() < 400) {
+                        Ghost g = new Ghost();
+                        g.peg = pegs.get(i);
+                        g.life = 0.28f;
+                        ghosts.add(g);
+                    }
+                    pegs.remove(i);
+                }
             }
         }
 
         private void advance(float dt) {
-            float h = heightUnits();
+            float h = worldUnits();
+            for (PegBits.Peg p : pegs) {
+                if (p.pop > 0) p.pop -= dt;
+            }
             bucketPhase += dt * 0.75f;
             shotClock += dt;
             // A ball that rolls or rocks about without lighting anything new for a while
@@ -708,7 +851,7 @@ public class PegsActivity extends Activity {
                     flying.remove(i);
                 }
             }
-            if (SystemClock.uptimeMillis() - shotStart > 40000) flying.clear();
+            if (SystemClock.uptimeMillis() - shotStart > 120000) flying.clear();
             if (flying.isEmpty()) {
                 shooting = false;
                 clearHit();
@@ -737,6 +880,17 @@ public class PegsActivity extends Activity {
                 bucketPhase += 0.012f;
             }
 
+            float frame = lastFrame == 0 ? 0 : Math.min(0.05f, (now - lastFrame) / 1000f);
+            lastFrame = now;
+            animate(frame);
+            for (PegBits.Ball b : flying) {
+                // Remember where each ball has been, newest first.
+                System.arraycopy(b.trail, 0, b.trail, 2, b.trail.length - 2);
+                b.trail[0] = b.x;
+                b.trail[1] = b.y;
+                b.trailN = Math.min(b.trail.length / 2, b.trailN + 1);
+            }
+
             paint.setStyle(Paint.Style.FILL);
             makeBackdrop((int) w, (int) h);
             rect.set(0, 0, w, h);
@@ -748,6 +902,29 @@ public class PegsActivity extends Activity {
                 paint.setColor(0x77000000);
                 cv.drawRoundRect(rect, w * 0.03f, w * 0.03f, paint);
             }
+
+            // The camera: follow the lowest ball during a shot, drift back to the cannon
+            // afterwards, or sit where the Look button put it.
+            float viewUnits = hu;
+            float want;
+            if (shooting && !flying.isEmpty()) {
+                float low = 0;
+                for (PegBits.Ball b : flying) low = Math.max(low, b.y);
+                want = low - viewUnits * 0.45f;
+                returning = true;
+            } else {
+                want = lookAt * maxCam() / 2f;
+            }
+            want = Math.max(0, Math.min(maxCam(), want));
+            camY += (want - camY) * (shooting ? 0.14f : 0.1f);
+            if (Math.abs(want - camY) < 0.002f) camY = want;
+            float viewH = h;
+            cv.save();
+            cv.clipRect(0, 0, w, viewH);
+            cv.translate(0, -camY * w);
+            // From here on everything is drawn on the map, which is taller than the view.
+            hu = worldUnits();
+            h = hu * w;
 
             // The aim line: the path up to the first bounce and a little after.
             if (!shooting && balls > 0) {
@@ -773,7 +950,24 @@ public class PegsActivity extends Activity {
             }
 
             makeShading(w);
-            for (PegBits.Peg p : pegs) drawPiece(cv, p, w);
+            float seeTop = camY - 0.08f, seeBottom = camY + viewUnits + 0.08f;
+            // Pegs that were just cleared shrink and fade.
+            for (Ghost g : ghosts) {
+                if (g.peg.brick) continue;
+                float k = g.life / 0.28f;
+                paint.setShader(null);
+                paint.setColor(0xFFFFFFFF);
+                paint.setAlpha((int) (200 * k));
+                cv.drawCircle(g.peg.x * w, g.peg.y * w, PEG_R * w * (0.4f + 1.3f * (1 - k)), paint);
+                paint.setAlpha(255);
+            }
+            for (PegBits.Peg p : pegs) {
+                // Only the part of the map that's on screen is drawn.
+                float py = p.brick ? Math.min(p.y, p.y2) : p.y;
+                float py2 = p.brick ? Math.max(p.y, p.y2) : p.y;
+                if (py2 < seeTop || py > seeBottom) continue;
+                drawPiece(cv, p, w);
+            }
 
             if (fever) {
                 // Five bonus slots along the bottom for the final ball.
@@ -829,7 +1023,24 @@ public class PegsActivity extends Activity {
                     paint);
             paint.setFakeBoldText(false);
 
+            // Sparks thrown off the pegs.
+            paint.setShader(null);
+            for (Spark s : sparks) {
+                paint.setColor(s.color);
+                paint.setAlpha((int) (255 * Math.min(1, s.life / 0.3f)));
+                cv.drawCircle(s.x * w, s.y * w, 0.0045f * w, paint);
+            }
+            paint.setAlpha(255);
             for (PegBits.Ball b : flying) {
+                // A warm streak behind the ball, thinner and fainter toward its tail.
+                for (int i = b.trailN - 1; i >= 1; i--) {
+                    float k = 1 - i / (float) b.trailN;
+                    paint.setColor(0xFFFFD98A);
+                    paint.setAlpha((int) (110 * k));
+                    cv.drawCircle(b.trail[i * 2] * w, b.trail[i * 2 + 1] * w,
+                            BALL_R * w * (0.35f + 0.6f * k), paint);
+                }
+                paint.setAlpha(255);
                 paint.setShader(null);
                 paint.setColor(0x55000000);
                 cv.drawCircle(b.x * w + 0.004f * w, b.y * w + 0.005f * w, BALL_R * w, paint);
@@ -840,6 +1051,37 @@ public class PegsActivity extends Activity {
                 paint.setShader(null);
                 cv.restore();
             }
+            // Points drifting up from the pegs that earned them.
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setFakeBoldText(true);
+            for (Rise r : rises) {
+                paint.setTextSize((r.text.length() > 4 ? 0.04f : 0.034f) * w);
+                paint.setColor(0xFF000000);
+                paint.setAlpha((int) (160 * Math.min(1, r.life / 0.4f)));
+                cv.drawText(r.text, r.x * w + 0.003f * w, r.y * w + 0.003f * w, paint);
+                paint.setColor(r.color);
+                paint.setAlpha((int) (255 * Math.min(1, r.life / 0.4f)));
+                cv.drawText(r.text, r.x * w, r.y * w, paint);
+            }
+            paint.setAlpha(255);
+            paint.setFakeBoldText(false);
+            cv.restore();
+            // A thin warm frame round the board.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(0.004f * w);
+            paint.setColor(0x66FFE9B0);
+            rect.set(0.002f * w, 0.002f * w, w - 0.002f * w, viewH - 0.002f * w);
+            cv.drawRoundRect(rect, w * 0.03f, w * 0.03f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            // A slim marker down the right edge shows where the view is on the map.
+            float track = viewH - 0.1f * w, frac = viewUnits / hu;
+            paint.setColor(0x33FFFFFF);
+            rect.set(w - 0.012f * w, 0.05f * w, w - 0.006f * w, 0.05f * w + track);
+            cv.drawRoundRect(rect, 0.003f * w, 0.003f * w, paint);
+            paint.setColor(0xCCFFE9B0);
+            float at = 0.05f * w + track * (camY / hu);
+            rect.set(w - 0.014f * w, at, w - 0.004f * w, at + track * frac);
+            cv.drawRoundRect(rect, 0.005f * w, 0.005f * w, paint);
             postInvalidateOnAnimation();
         }
 
@@ -937,15 +1179,26 @@ public class PegsActivity extends Activity {
                 float x = p.x * w;
                 float y = p.y * w;
                 float r = PEG_R * w;
+                // A peg swells for a moment when the ball hits it.
+                float swell = p.pop > 0 ? 1 + 0.55f * (p.pop / 0.2f) : 1;
                 paint.setShader(null);
                 if (p.hit) {
                     paint.setColor((colors[p.kind] & 0x00FFFFFF) | 0x66000000);
                     cv.drawCircle(x, y, r * 1.9f, paint);
+                } else if (p.kind == 1 || p.kind == 3) {
+                    // The pegs that matter breathe a soft glow, each a little out of step.
+                    float beat = 0.5f + 0.5f * (float) Math.sin(
+                            SystemClock.uptimeMillis() / 420.0 + p.x * 9 + p.y * 7);
+                    paint.setColor(colors[p.kind]);
+                    paint.setAlpha((int) (40 + 70 * beat));
+                    cv.drawCircle(x, y, r * (1.5f + 0.35f * beat), paint);
+                    paint.setAlpha(255);
                 }
                 paint.setColor(0x55000000);
                 cv.drawCircle(x + sx, y + sy, r, paint);
                 cv.save();
                 cv.translate(x, y);
+                if (swell != 1) cv.scale(swell, swell);
                 paint.setShader(pegShade[shade]);
                 cv.drawCircle(0, 0, r, paint);
                 paint.setShader(null);

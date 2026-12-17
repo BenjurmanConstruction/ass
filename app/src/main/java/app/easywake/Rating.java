@@ -631,9 +631,14 @@ final class Rating {
 
         tally(r, 6, sum, possible);
         // ----- Volume at the turns: were the last bounce and rejection defended?
-        // Read for the levels below (heavy-volume turns make stronger zones), but kept out
-        // of the score: the free feed's intraday volume is too patchy to bet on.
         VolRead.Out vr = VolRead.read(s, intraday);
+        if (vr.ok && (vr.lastBounce != null || vr.lastReject != null)) {
+            possible += 8 * W[6];
+            sum += vr.lean / 100.0 * 8 * W[6];
+            r.up.addAll(vr.up);
+            r.down.addAll(vr.down);
+            r.notes.addAll(vr.notes);
+        }
 
         tally(r, 6, sum, possible);
         // ----- Divergence: price makes a new swing but RSI doesn't follow

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v75**.
+- Latest release: **v76**.
 
 ## Standing rules
 
@@ -921,6 +921,13 @@ to trust; Peg Pop's side pegs were off the screen and maps were near impossible 
   ArrayIndexOutOfBounds waiting to happen).
 - Checks: `tools/rating-check/TTurns` (new), TPeg now checks every piece is wholly on the
   board. All other harnesses pass.
+
+## v76: volume back in the setup rating
+
+v75 took the volume read out of the setup rating score. The user never asked for that: they
+only wanted the B/R tags off the chart. Put back exactly as it was (8 points in the Volume
+group, plus its reasons). Tags stay off the chart. Lesson: do what was asked, don't remove
+inputs on my own say-so. Market Theory's volume inputs were never touched.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

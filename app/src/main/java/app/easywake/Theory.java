@@ -51,6 +51,10 @@ final class Theory {
         long fedMeet;
         /** Today's 5-minute closes for each S&P 500 stock (only while the market is open). */
         double[][] intra;
+        /** Per S&P 500 stock: {today's volume, today's percent change, last earnings time ms}. */
+        double[][] quote;
+        /** Chip stocks (SMH), daily bars. */
+        MarketData.Series smh;
         long now;
         /** False when replaying the past: the calendar and today's tape are left out. */
         boolean live = true;
@@ -192,6 +196,8 @@ final class Theory {
         int highs, lows;
         int[] leadIdx = new int[0], lagIdx = new int[0];
         double[] leadPct = new double[0], lagPct = new double[0];
+        /** Extra reads, each its own card (TheoryMore). None of them moves the scores. */
+        final List<TheoryMore.Sec> more = new ArrayList<>();
         /** Which outside sources didn't load, in plain words. */
         final List<String> missing = new ArrayList<>();
     }
@@ -795,6 +801,8 @@ final class Theory {
             if (fd != null) out.parts.add(fd);
             else out.missing.add("Fed expectations");
             TheoryX.leaders(in.wide, out);
+            out.more.addAll(TheoryMore.read(in, out));
+            if (in.quote == null) out.missing.add("today's volume and earnings by stock");
         }
         Part sn = TheoryX.season(in, out);
         if (sn != null) out.parts.add(sn);
@@ -1166,6 +1174,7 @@ final class Theory {
         o.copper = upTo(in.copper, t);
         o.btc = upTo(in.btc, t);
         o.tlt = upTo(in.tlt, t);
+        o.smh = upTo(in.smh, t);
         return o;
     }
 
@@ -1202,6 +1211,11 @@ final class Theory {
      * price-based ingredients, bands from extreme fear to extreme greed) against 20 days}.
      */
     static Rating.Track[][] records(In in, int days) {
+        return records(in, days, null);
+    }
+
+    /** keep, if given, gets one row per past day: {bar index, week score, big score, mood}. */
+    static Rating.Track[][] records(In in, int days, List<double[]> keep) {
         int[] ahead = {5, 20, 20}, hz = {WEEK, BIG, -1};
         Rating.Track[][] t = new Rating.Track[3][Rating.BANDS.length + 1];
         double[][] sum = new double[3][Rating.BANDS.length + 1];
@@ -1220,6 +1234,9 @@ final class Theory {
             Out o = read(past);
             if (!o.ok) continue;
             TheoryX.Mood md = TheoryX.mood(past, false);
+            if (keep != null && o.scores[WEEK] != NONE) {
+                keep.add(new double[]{k, o.scores[WEEK], o.scores[BIG], md.core});
+            }
             for (int j = 0; j < 3; j++) {
                 if (k + ahead[j] >= n) continue;
                 if (j < 2 ? o.scores[hz[j]] == NONE : md.core < 0) continue;

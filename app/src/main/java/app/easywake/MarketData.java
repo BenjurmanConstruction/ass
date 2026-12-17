@@ -596,6 +596,43 @@ final class MarketData {
     }
 
     /** When each ticker reports earnings next (epoch ms, 0 unknown), or null if it failed. */
+    /**
+     * Per symbol: {today's volume, today's percent change, the latest earnings time in ms
+     * (0 unknown)}, or null if the quote feed can't be had. A row is null where a symbol
+     * didn't come back.
+     */
+    static double[][] quotes(String[] symbols) {
+        if (netOff) return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (!handshake(attempt > 0)) continue;
+            try {
+                StringBuilder q = new StringBuilder();
+                for (int i = 0; i < symbols.length; i++) {
+                    q.append(i == 0 ? "" : ",").append(symbols[i]);
+                }
+                String body = httpWith("https://query1.finance.yahoo.com/v7/finance/quote?symbols="
+                        + URLEncoder.encode(q.toString(), "UTF-8") + "&crumb="
+                        + URLEncoder.encode(yCrumb, "UTF-8"), yCookie);
+                JSONArray arr = new JSONObject(body).getJSONObject("quoteResponse")
+                        .getJSONArray("result");
+                double[][] out = new double[symbols.length][];
+                for (int k = 0; k < arr.length(); k++) {
+                    JSONObject o = arr.getJSONObject(k);
+                    for (int i = 0; i < symbols.length; i++) {
+                        if (!symbols[i].equalsIgnoreCase(o.optString("symbol"))) continue;
+                        out[i] = new double[]{o.optDouble("regularMarketVolume", 0),
+                                o.optDouble("regularMarketChangePercent", Double.NaN),
+                                o.optLong("earningsTimestamp", 0) * 1000.0};
+                    }
+                }
+                return out;
+            } catch (Exception e) {
+                // Most likely a stale crumb: get a new one and try once more.
+            }
+        }
+        return null;
+    }
+
     static long[] earnings(String[] symbols) {
         if (netOff) return null;
         for (int attempt = 0; attempt < 2; attempt++) {

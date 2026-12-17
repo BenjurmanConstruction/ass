@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v76**.
+- Latest release: **v77**.
 
 ## Standing rules
 
@@ -928,6 +928,35 @@ v75 took the volume read out of the setup rating score. The user never asked for
 only wanted the B/R tags off the chart. Put back exactly as it was (8 points in the Volume
 group, plus its reasons). Tags stay off the chart. Lesson: do what was asked, don't remove
 inputs on my own say-so. Market Theory's volume inputs were never touched.
+
+## v77: ten more reads in Market Theory
+
+Asked for: "get em all done" (the ten ideas offered). All are in `TheoryMore.java` (pure,
+`tools/theory-check/TTheoryMore`), shown as their own cards under "Lines to watch". **None of
+them moves the three scores**: each is a second opinion. `Theory.Out.more` holds the cards.
+
+1. Days like today: `TheoryMore.analogs` on the rows `Theory.records(in, days, keep)` now
+   keeps (week score, big score, mood per past day). Shown under the odds text.
+2. Options levels for SPY: `TheoryX.Opt` gained `move0/exp0`, `moveW/expW` (at-the-money call
+   plus put from the chain's bid/ask) and the top three call/put strikes by open interest.
+3. Warning signs: when the S&P is within 1% of a three-month high or low, checks equal-weight,
+   Russell, junk bonds, Nasdaq, chips and breadth for not confirming.
+4. Heavy selling/buying days: index down/up 0.2%+ on more volume than the day before, last 25
+   sessions (daily index volume; SPY stands in if the index has none).
+5. New highs against new lows across the 503, with a ten-day trail. **Three-month window**,
+   because that's what the heat map's download holds; it switches to 52-week by itself if
+   that download is ever made a year long (not done: unverified feed, didn't risk it).
+6. Up volume against down volume: needs `MarketData.quotes()` (Yahoo v7 quote, 11 requests,
+   kept 20 min in `TheoryData.quote`, `In.quote`). Unverified live. Missing shows in the red
+   line as "today's volume and earnings by stock".
+7. The gap: today's open against the prior close on SPY (or what ES points to before the
+   open) and how same-size gaps in the two years loaded played out.
+8. Chip stocks: SMH (new daily fetch, `In.smh`) against SPY.
+9. Earnings scoreboard: uses `earningsTimestamp` from the same quote feed plus the 503
+   closes; reaction = first session after the report. Dates can be off by a day.
+10. Morning call graded: `TheoryData.keepCall` saves the first reading between 4 and 11 AM NY
+    (pref `theoryCalls`: ymd, Today score, SPY price); `TheoryMore.grade` marks it after the
+    close. Only counts mornings the user (or the 9:10 brief) actually loads Market Theory.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

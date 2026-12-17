@@ -211,7 +211,15 @@ public class TTheoryX {
         all.gold = TTheory.daily(2, 2000, 2, 60, 0.05);
         all.copper = TTheory.daily(1, 4, 0.005, 60, 0.05);
         all.btc = TTheory.daily(3, 60000, 100, 60, 0.1);
+        all.quote = new double[Sp500.ALL.length][];
+        for (int i = 0; i < all.quote.length; i++) {
+            all.quote[i] = new double[]{1000 + i, i % 3 == 0 ? -0.5 : 0.8, 0};
+        }
         Theory.Out full = Theory.read(all);
+        StringBuilder cards = new StringBuilder();
+        for (TheoryMore.Sec sec : full.more) cards.append(sec.title).append(" | ");
+        System.out.println("      cards: " + cards);
+        check("the extra cards are read alongside", full.more.size() >= 4);
         StringBuilder keys = new StringBuilder();
         for (Theory.Part p : full.parts) keys.append(p.key).append(' ');
         System.out.println("      full: " + full.headline + " parts " + keys + " missing "

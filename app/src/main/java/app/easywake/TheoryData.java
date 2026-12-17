@@ -23,6 +23,12 @@ final class TheoryData {
     private static java.util.List<TheoryX.Fc> forecasts;
     private static long[] earn;
     private static TheoryX.Fred curve, junk, fedRate;
+    // Volume, change and earnings time for each S&P 500 stock, kept 20 minutes.
+    private static volatile double[][] quote;
+    private static long quoteAt;
+    /** One row per past day of the backtest, for "days like today". */
+    private static volatile List<double[]> pastDays;
+    private static final String CALLS = "theoryCalls";
 
     private TheoryData() {
     }
@@ -113,7 +119,7 @@ final class TheoryData {
         });
         final long now = in.now;
         // Oil, gold, copper, Bitcoin, and the overseas indexes.
-        String[] more = {"CL=F", "GC=F", "HG=F", "BTC-USD", "TLT"};
+        String[] more = {"CL=F", "GC=F", "HG=F", "BTC-USD", "TLT", "SMH"};
         for (int i = 0; i < more.length; i++) {
             final int k = i;
             daily(pool, more[i], new Put() {
@@ -123,7 +129,8 @@ final class TheoryData {
                     else if (k == 1) in.gold = s;
                     else if (k == 2) in.copper = s;
                     else if (k == 3) in.btc = s;
-                    else in.tlt = s;
+                    else if (k == 4) in.tlt = s;
+                    else in.smh = s;
                 }
             });
         }
@@ -155,6 +162,36 @@ final class TheoryData {
         int dow = ny.get(java.util.Calendar.DAY_OF_WEEK);
         final boolean open = dow != java.util.Calendar.SATURDAY
                 && dow != java.util.Calendar.SUNDAY && nyMin >= 590 && nyMin < 965;
+        // Today's volume, change and earnings time for all 503 (eleven requests).
+        if (quote == null || now - quoteAt > 20 * 60000L) {
+            quoteAt = now;
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        double[][] all = new double[Sp500.ALL.length][];
+                        int got = 0;
+                        for (int from = 0; from < all.length; from += 50) {
+                            String[] part = java.util.Arrays.copyOfRange(Sp500.ALL, from,
+                                    Math.min(all.length, from + 50));
+                            double[][] one = MarketData.quotes(part);
+                            if (one == null) {
+                                if (from == 0) break;
+                                continue;
+                            }
+                            for (int i = 0; i < one.length; i++) {
+                                all[from + i] = one[i];
+                                if (one[i] != null) got++;
+                            }
+                        }
+                        if (got > 100) quote = all;
+                        else quoteAt = 0;
+                    } catch (Throwable e) {
+                        quoteAt = 0;
+                    }
+                }
+            });
+        }
         // The SPY options chain (a few megabytes), every 30 minutes.
         if (chain == null || now - optAt > 30 * 60000L) {
             optAt = now;
@@ -253,6 +290,7 @@ final class TheoryData {
         if (open && !MarketData.netOff) in.intra = HeatData.session();
         in.forecasts = forecasts;
         in.earn = earn;
+        in.quote = quote;
         boolean any = false;
         if (fred != null) for (TheoryX.Fred f : fred) any |= f != null && f.v.length > 0;
         // Nothing came back: try again next time instead of waiting four hours.
@@ -293,6 +331,7 @@ final class TheoryData {
             lastOut = out;
             lastAt = now;
             remember(c, out, now);
+            keepCall(c, in, out, now);
         }
         return out;
     }
@@ -313,7 +352,9 @@ final class TheoryData {
             int day = Theory.ymd(in.now);
             if (records == null || recordsDay != day) {
                 try {
-                    records = Theory.records(in, 250);
+                    List<double[]> keep = new ArrayList<>();
+                    records = Theory.records(in, 250, keep);
+                    pastDays = keep;
                 } catch (Throwable t) {
                     return null;
                 }
@@ -366,6 +407,82 @@ final class TheoryData {
             sb.append(h[0]).append('\t').append(h[1]).append('\t').append(h[2]).append('\n');
         }
         Prefs.putString(c, HIST, sb.toString());
+    }
+
+    /** What followed the past days that read most like this one. Call after records(). */
+    static String analogs(Theory.Out now) {
+        Theory.In in = lastIn;
+        List<double[]> past = pastDays;
+        if (in == null || past == null || now == null) return "";
+        try {
+            return TheoryMore.analogs(past, in.index[0], now.scores[Theory.WEEK],
+                    now.scores[Theory.BIG], now.mood.ok ? now.mood.core : -1);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** The morning calls saved so far: {ymd, Today score, SPY price at the reading}. */
+    static List<double[]> calls(Context c) {
+        List<double[]> out = new ArrayList<>();
+        String raw = Prefs.getString(c, CALLS);
+        if (raw == null) return out;
+        for (String line : raw.split("\n")) {
+            String[] f = line.split("\t");
+            if (f.length < 3) continue;
+            try {
+                out.add(new double[]{Double.parseDouble(f[0]), Double.parseDouble(f[1]),
+                        Double.parseDouble(f[2])});
+            } catch (Exception e) {
+                // Skip a damaged line.
+            }
+        }
+        return out;
+    }
+
+    /** The saved morning calls marked right or wrong against how the S&P closed. */
+    static List<TheoryMore.Grade> grades(Context c) {
+        Theory.In in = lastIn;
+        if (in == null) return new ArrayList<>();
+        try {
+            return TheoryMore.grade(calls(c), in.spy, System.currentTimeMillis());
+        } catch (Throwable t) {
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * Keeps the first reading of each trading morning (4 AM to 11 AM New York) as that
+     * day's call, with the SPY price at the time, to be graded after the close.
+     */
+    private static void keepCall(Context c, Theory.In in, Theory.Out out, long now) {
+        try {
+            Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("America/New_York"));
+            cal.setTimeInMillis(now);
+            int dow = cal.get(Calendar.DAY_OF_WEEK), hour = cal.get(Calendar.HOUR_OF_DAY);
+            if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY || hour < 4 || hour >= 11) {
+                return;
+            }
+            int sc = out.scores[Theory.TODAY];
+            if (sc == Theory.NONE) return;
+            double px = Double.NaN;
+            if (in.tape != null && in.tape.ok()) px = in.tape.values[in.tape.values.length - 1];
+            if (!(px > 0) && in.spy != null && in.spy.ok()) px = in.spy.last;
+            if (!(px > 0)) return;
+            int day = Theory.ymd(now);
+            List<double[]> all = calls(c);
+            for (double[] a : all) if ((int) a[0] == day) return;
+            all.add(new double[]{day, sc, px});
+            StringBuilder sb = new StringBuilder();
+            for (int i = Math.max(0, all.size() - 250); i < all.size(); i++) {
+                double[] a = all.get(i);
+                sb.append((int) a[0]).append('\t').append((int) a[1]).append('\t')
+                        .append(a[2]).append('\n');
+            }
+            Prefs.putString(c, CALLS, sb.toString());
+        } catch (Throwable t) {
+            // The call just isn't kept this time.
+        }
     }
 
     static List<String[]> history(Context c) {

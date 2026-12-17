@@ -86,6 +86,7 @@ public class TheoryActivity extends Activity {
                 final String big = t == null ? "" : Theory.odds(t[1], now.scores[Theory.BIG], 20);
                 final String md = t == null || !now.mood.ok || now.mood.core < 0 ? ""
                         : Theory.oddsFor(t[2], TheoryX.moodBand(now.mood.core), 20);
+                final String like = TheoryData.analogs(now);
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -94,6 +95,7 @@ public class TheoryActivity extends Activity {
                                 ? "Not enough history loaded to give odds."
                                 : (week.isEmpty() ? "" : "This week's score: " + week)
                                 + (big.isEmpty() ? "" : "\n\nBig picture: " + big);
+                        if (!like.isEmpty()) oddsText += "\n\n" + like;
                         if (oddsView != null) oddsView.setText(oddsText);
                         moodOdds = md.isEmpty() ? "" : "When prices alone read like this: "
                                 + md.replace("that scored like this", "with this mood");
@@ -332,6 +334,39 @@ public class TheoryActivity extends Activity {
             LinearLayout lv = card("LINES TO WATCH");
             bullets(lv, out.levels, "•");
         }
+
+        // The extra reads: one card each, a second opinion that never moves the scores.
+        for (TheoryMore.Sec sec : out.more) {
+            LinearLayout mc = card(sec.title);
+            for (int i = 0; i < sec.lines.size(); i++) {
+                mc.addView(Ui.text(this, sec.lines.get(i), 14, i == 0 && sec.lean != 0
+                        ? (sec.lean > 0 ? MarketData.UP : MarketData.DOWN) : Ui.TEXT),
+                        Ui.full(this, 8));
+            }
+            if (!sec.note.isEmpty()) {
+                mc.addView(Ui.text(this, sec.note, 11, Ui.SUB), Ui.full(this, 8));
+            }
+        }
+
+        // The morning call, graded after the close.
+        List<TheoryMore.Grade> grades = TheoryData.grades(this);
+        LinearLayout gc = card("HOW THE MORNING CALLS HAVE DONE");
+        gc.addView(Ui.text(this, TheoryMore.gradeLine(grades), 14, Ui.TEXT), Ui.full(this, 8));
+        for (int i = grades.size() - 1; i >= Math.max(0, grades.size() - 8); i--) {
+            TheoryMore.Grade g = grades.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.addView(Ui.text(this, Econ.dayLong(g.ymd) + "   called " + Rating.signed(g.score)
+                    + String.format(Locale.US, ", S&P %+.2f%% after", g.move), 13, Ui.SUB),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(Ui.text(this, g.result > 0 ? "Right" : g.result < 0 ? "Wrong"
+                    : "No call", 13, g.result > 0 ? MarketData.UP : g.result < 0
+                    ? MarketData.DOWN : Ui.SUB));
+            gc.addView(row, Ui.full(this, 6));
+        }
+        gc.addView(Ui.text(this, "The call is the Today score from the first reading before "
+                + "11 AM New York time. It's right if the S&P closed the day on that side "
+                + "of where it was at the reading. Scores inside 15 of zero aren't calls.",
+                11, Ui.SUB), Ui.full(this, 8));
 
         // What the scores are made of: five buckets, each with its parts.
         LinearLayout parts = card("WHAT THE SCORES ARE MADE OF");

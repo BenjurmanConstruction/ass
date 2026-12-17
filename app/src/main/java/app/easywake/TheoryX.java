@@ -247,6 +247,14 @@ final class TheoryX {
         /** The strikes with the most call / put open interest in the next week's expirations. */
         double callWall = Double.NaN, putWall = Double.NaN;
         int contracts;
+        /** The move either way priced in by the at-the-money call plus put, in dollars: for
+         * the nearest expiration (exp0, as yyyymmdd) and for the one about a week out. */
+        double move0 = Double.NaN, moveW = Double.NaN;
+        int exp0, expW;
+        /** Up to three strikes with the most open contracts above (calls) and below
+         * (puts) the price, biggest first, with the contract counts. */
+        double[] callTop = new double[0], callTopOi = new double[0];
+        double[] putTop = new double[0], putTopOi = new double[0];
     }
 
     /**
@@ -261,6 +269,8 @@ final class TheoryX {
         String tag = "\"option\":\"" + root;
         int weekOut = Econ.addDays(today, 7);
         java.util.Map<Double, double[]> near = new java.util.HashMap<>();
+        // Per expiration in the next week, per strike within 1.5% of price: {call, put} cost.
+        java.util.Map<Integer, java.util.Map<Double, double[]>> atm = new java.util.TreeMap<>();
         int at = 0;
         while ((at = body.indexOf(tag, at)) >= 0) {
             int nameAt = at + 10, nameEnd = body.indexOf('"', nameAt);
@@ -300,7 +310,50 @@ final class TheoryX {
                 }
                 v[side == 'C' ? 0 : 1] += oi;
             }
+            if (exp >= today && exp <= weekOut && Math.abs(strike / px - 1) <= 0.015) {
+                double bid = num(obj, "\"bid\":"), ask = num(obj, "\"ask\":");
+                double mid = bid > 0 && ask > 0 ? (bid + ask) / 2
+                        : num(obj, "\"last_trade_price\":");
+                if (mid > 0) {
+                    java.util.Map<Double, double[]> m = atm.get(exp);
+                    if (m == null) {
+                        m = new java.util.HashMap<>();
+                        atm.put(exp, m);
+                    }
+                    double[] v = m.get(strike);
+                    if (v == null) {
+                        v = new double[2];
+                        m.put(strike, v);
+                    }
+                    v[side == 'C' ? 0 : 1] = mid;
+                }
+            }
         }
+        for (java.util.Map.Entry<Integer, java.util.Map<Double, double[]>> e : atm.entrySet()) {
+            double best = Double.MAX_VALUE, cost = Double.NaN;
+            for (java.util.Map.Entry<Double, double[]> k : e.getValue().entrySet()) {
+                double[] v = k.getValue();
+                if (v[0] <= 0 || v[1] <= 0) continue;
+                double d = Math.abs(k.getKey() - px);
+                if (d < best) {
+                    best = d;
+                    cost = v[0] + v[1];
+                }
+            }
+            if (Double.isNaN(cost) || cost > px * 0.2) continue;
+            if (o.exp0 == 0) {
+                o.exp0 = e.getKey();
+                o.move0 = cost;
+            }
+            // Ends up as the last one inside the week.
+            o.expW = e.getKey();
+            o.moveW = cost;
+        }
+        double[][] ct = top(near, px, 0), pt = top(near, px, 1);
+        o.callTop = ct[0];
+        o.callTopOi = ct[1];
+        o.putTop = pt[0];
+        o.putTopOi = pt[1];
         double bestC = 0, bestP = 0;
         for (java.util.Map.Entry<Double, double[]> e : near.entrySet()) {
             double k = e.getKey();
@@ -315,6 +368,28 @@ final class TheoryX {
         }
         o.ok = o.contracts >= 50 && o.callVol + o.putVol > 0;
         return o;
+    }
+
+    /** The three strikes with the most open contracts: calls at or above px, puts at or below. */
+    private static double[][] top(java.util.Map<Double, double[]> near, double px, int side) {
+        List<double[]> rows = new ArrayList<>();
+        for (java.util.Map.Entry<Double, double[]> e : near.entrySet()) {
+            double k = e.getKey(), oi = e.getValue()[side];
+            if (oi > 0 && (side == 0 ? k >= px : k <= px)) rows.add(new double[]{k, oi});
+        }
+        java.util.Collections.sort(rows, new java.util.Comparator<double[]>() {
+            @Override
+            public int compare(double[] a, double[] b) {
+                return Double.compare(b[1], a[1]);
+            }
+        });
+        int n = Math.min(3, rows.size());
+        double[][] out = new double[2][n];
+        for (int i = 0; i < n; i++) {
+            out[0][i] = rows.get(i)[0];
+            out[1][i] = rows.get(i)[1];
+        }
+        return out;
     }
 
     private static double num(String obj, String key) {

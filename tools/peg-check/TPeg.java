@@ -30,7 +30,9 @@ public class TPeg {
 
     static float gap(PegBits.Peg a, PegBits.Peg b) {
         if (a.brick || b.brick) return 1;
-        return (float) Math.hypot(a.x - b.x, a.y - b.y) - 2 * PegBits.PEG_R;
+        return (float) Math.hypot(a.x - b.x, a.y - b.y)
+                - (a.bumper ? PegBits.BUMPER_R : PegBits.PEG_R)
+                - (b.bumper ? PegBits.BUMPER_R : PegBits.PEG_R);
     }
 
     public static void main(String[] args) throws Exception {
@@ -60,7 +62,7 @@ public class TPeg {
                     if (p.kind == 3) purple++;
                     if (p.wall) studs++;
                     // Every piece, wall pegs included, sits wholly on the board.
-                    float edge = PegBits.PEG_R + 0.004f;
+                    float edge = Math.min(PegBits.PEG_R, PegBits.BRICK_R) * 0.99f;
                     if (p.x < edge || p.x > 1 - edge) outside = true;
                     if (p.brick && (p.x2 < edge || p.x2 > 1 - edge)) outside = true;
                     if (p.y < 0.2f || p.y > h - 0.15f) outside = true;
@@ -77,7 +79,7 @@ public class TPeg {
                     }
                 }
                 String tag = name + " at height " + h;
-                check(tag + ": 100 to 1100 pieces (" + pegs.size() + ")", pegs.size() >= 100
+                check(tag + ": 80 to 1100 pieces (" + pegs.size() + ")", pegs.size() >= 80
                         && pegs.size() <= 1100);
                 check(tag + ": nothing overlaps", !overlap);
                 check(tag + ": studs on the walls (" + studs + ")", h < 2.2f ? studs >= 5
@@ -85,7 +87,7 @@ public class TPeg {
                 check(tag + ": everything is on the board", !outside);
                 check(tag + ": separate shapes leave room for the ball", !squeeze);
                 check(tag + ": gold " + gold + ", green " + green + ", purple " + purple,
-                        gold >= 6 && gold <= 20 && (green == 2 || green == 5) && purple == 1);
+                        gold >= 12 && gold <= 24 && (green == 2 || green == 5) && purple == 1);
                 if (h == 3.0f) {
                     // Fire 120 balls across the cannon's range; how many get through?
                     int through = 0, stuck = 0, touched = 0, redHit = 0;
@@ -94,6 +96,7 @@ public class TPeg {
                     Random r = new Random(3);
                     for (int shot = 0; shot < 120; shot++) {
                         for (PegBits.Peg p : pegs) p.hit = false;
+                        PegBits.rearm(pegs);
                         float angle = -1.3f + 2.6f * shot / 119f;
                         PegBits.Ball b = new PegBits.Ball();
                         b.x = 0.5f + (float) Math.sin(angle) * 0.05f;
@@ -106,8 +109,10 @@ public class TPeg {
                         boolean out = false;
                         for (int step = 0; step < 150000; step++) {
                             final int before = hits[0];
+                            PegBits.animate(pegs, seconds);
                             PegBits.step(b, pegs, 0.002f, new PegBits.Hits() {
                                 public void hit(PegBits.Peg p) {
+                                    if (p.bumper) return;
                                     p.hit = true;
                                     hits[0]++;
                                     if (p.kind == 1) redCount[0]++;
@@ -116,7 +121,7 @@ public class TPeg {
                             quiet = hits[0] > before ? 0 : quiet + 0.002f;
                             // The game's own rule: nothing new for a while pops what's lit.
                             if (quiet > PegBits.NOTHING_NEW_SECONDS) {
-                                pegs.removeIf(p -> p.hit);
+                                PegBits.clear(pegs);
                                 quiet = 0;
                                 stuck++;
                             }
@@ -145,9 +150,181 @@ public class TPeg {
                 }
             }
         }
+        rolling();
+        bumpers();
         System.out.printf("      red pegs lit per shot, averaged over every map: %.2f; shots "
                 + "lighting 85 or more pegs: %.0f%%%n", reds / (39 * 120f), big / (39 * 1.2f));
         System.out.println(fails == 0 ? "ALL PASSED (" + n + " checks)" : fails + " FAILED");
+    }
+
+    /** A bumper fires the ball up, a limited number of times a shot, and never pops. */
+    static void bumpers() {
+        List<PegBits.Peg> pegs = new ArrayList<>();
+        PegBits.Peg bp = new PegBits.Peg();
+        bp.x = 0.3f;
+        bp.y = 0.6f;
+        bp.bumper = true;
+        bp.fixed = true;
+        pegs.add(bp);
+        PegBits.Ball b = new PegBits.Ball();
+        b.x = 0.3f;
+        b.y = 0.4f;
+        final int[] fired = {0};
+        float top = 1, leaveX = 0;
+        boolean hitYet = false;
+        for (int i = 0; i < 3000; i++) {
+            PegBits.step(b, pegs, 0.002f, new PegBits.Hits() {
+                public void hit(PegBits.Peg p) {
+                    fired[0]++;
+                    p.hit = true;
+                }
+            });
+            if (fired[0] > 0 && !hitYet) {
+                hitYet = true;
+                check("a bumper fires the ball upward", b.vy < -0.7f);
+                check("and toward the middle of the board", b.vx > 0.1f);
+            }
+            if (hitYet) top = Math.min(top, b.y);
+        }
+        check("the ball flies well above the bumper", hitYet && top < 0.6f - 0.25f);
+        PegBits.clear(pegs);
+        check("a bumper is never cleared off the board", pegs.size() == 1);
+        // Dropped straight into a cup it can't leave, a bumper goes soft after its shots.
+        bp.kicks = 0;
+        int before = 0;
+        for (int k = 0; k < 20; k++) {
+            PegBits.Ball c = new PegBits.Ball();
+            c.x = 0.3f;
+            c.y = 0.5f;
+            final int[] n = {0};
+            for (int i = 0; i < 400; i++) {
+                PegBits.step(c, pegs, 0.002f, new PegBits.Hits() {
+                    public void hit(PegBits.Peg p) {
+                        n[0]++;
+                    }
+                });
+            }
+            before += n[0];
+        }
+        check("a bumper fires " + PegBits.BUMPER_SHOTS + " times a shot at most (" + before
+                + ")", before == PegBits.BUMPER_SHOTS);
+        PegBits.rearm(pegs);
+        check("and is live again for the next shot", bp.kicks == 0);
+        // The aim line (no listener) must not use a bumper up.
+        PegBits.Ball t = new PegBits.Ball();
+        t.x = 0.3f;
+        t.y = 0.5f;
+        for (int i = 0; i < 400; i++) PegBits.step(t, pegs, 0.002f, null);
+        check("tracing the aim line doesn't use a bumper up", bp.kicks == 0);
+        int total = 0, maps = 0;
+        for (int lvl = 1; lvl <= 39; lvl++) {
+            List<PegBits.Peg> m = new ArrayList<>();
+            PegBits.build(lvl, 3f, new Random(7), m);
+            int n = 0, movers = 0, kick = 0;
+            for (PegBits.Peg p : m) {
+                if (p.bumper) n++;
+                if (p.mover) movers++;
+                if (p.fixed && p.brick) kick++;
+            }
+            total += n;
+            maps++;
+            check("map " + lvl + " has wall kickers (" + kick + ")", kick >= 3);
+            check("map " + lvl + ": moving targets on zoned maps (" + movers + ")",
+                    movers == 8 || movers == 0);
+        }
+        System.out.printf("      bumpers a map, on average: %.1f%n", total / (float) maps);
+    }
+
+    /** A row of tight pegs from (x0,y0) to (x1,y1), joined into a rail. */
+    static List<PegBits.Peg> line(float x0, float y0, float x1, float y1) {
+        List<PegBits.Peg> pegs = new ArrayList<>();
+        float len = (float) Math.hypot(x1 - x0, y1 - y0);
+        int n = Math.round(len / PegBits.TIGHT);
+        for (int i = 0; i <= n; i++) {
+            PegBits.Peg p = new PegBits.Peg();
+            p.x = x0 + (x1 - x0) * i / n;
+            p.y = y0 + (y1 - y0) * i / n;
+            p.chain = 1;
+            pegs.add(p);
+        }
+        PegBits.rails(pegs);
+        return pegs;
+    }
+
+    /** Drops a ball and returns {pegs lit, worst gap between lit pegs, top speed away from the rail}. */
+    static float[] roll(List<PegBits.Peg> pegs, float x, float y, float vx, float vy, float secs) {
+        PegBits.Ball b = new PegBits.Ball();
+        b.x = x;
+        b.y = y;
+        b.vx = vx;
+        b.vy = vy;
+        final int[] lit = {0};
+        for (int i = 0; i < secs / 0.002f; i++) {
+            PegBits.step(b, pegs, 0.002f, new PegBits.Hits() {
+                public void hit(PegBits.Peg p) {
+                    p.hit = true;
+                    lit[0]++;
+                }
+            });
+        }
+        int run = 0, best = 0;
+        for (PegBits.Peg p : pegs) {
+            run = p.hit ? run + 1 : 0;
+            best = Math.max(best, run);
+        }
+        return new float[]{lit[0], best};
+    }
+
+    /** The ball slides down a slanted line of tight pegs and rolls round the inside of a curve. */
+    static void rolling() {
+        // A line like a backslash: dropped gently on the top end, the ball should run the
+        // whole way down it, lighting an unbroken run of pegs.
+        List<PegBits.Peg> pegs = line(0.2f, 0.5f, 0.7f, 0.85f);
+        float[] r = roll(pegs, 0.22f, 0.44f, 0, 0.3f, 4f);
+        System.out.printf("      slanted line of %d pegs: %.0f lit, longest unbroken run %.0f%n",
+                pegs.size(), r[0], r[1]);
+        // It lands with a hop or two, then settles and rolls the rest of the way.
+        check("a ball slides down a slanted line of tight pegs", r[1] >= pegs.size() * 0.5f);
+        // The same line with the old physics idea (no rails) for comparison.
+        List<PegBits.Peg> loose = line(0.2f, 0.5f, 0.7f, 0.85f);
+        for (PegBits.Peg p : loose) {
+            p.rail = null;
+            p.railFrom = null;
+        }
+        float[] o = roll(loose, 0.22f, 0.44f, 0, 0.3f, 4f);
+        System.out.printf("      without rails the same drop lights a run of %.0f%n", o[1]);
+        // The inside of a bowl: the lower half of a circle. Let go near the left rim, the
+        // ball should roll down through the bottom and well up the far side.
+        pegs = new ArrayList<>();
+        float cx = 0.5f, cy = 0.5f, rad = 0.3f;
+        int n = Math.round((float) Math.PI * rad / PegBits.TIGHT);
+        for (int i = 0; i <= n; i++) {
+            double a = Math.PI - Math.PI * i / n;
+            PegBits.Peg p = new PegBits.Peg();
+            p.x = cx + rad * (float) Math.cos(a);
+            p.y = cy + rad * (float) Math.sin(a);
+            p.chain = 1;
+            pegs.add(p);
+        }
+        PegBits.rails(pegs);
+        float inner = rad - PegBits.PEG_R - PegBits.BALL_R - 0.002f;
+        r = roll(pegs, cx - inner * 0.94f, cy + inner * 0.3f, 0, 0.2f, 3f);
+        System.out.printf("      bowl of %d pegs: %.0f lit, longest unbroken run %.0f%n",
+                pegs.size(), r[0], r[1]);
+        check("a ball rolls round the inside of a curve", r[1] >= pegs.size() * 0.6f);
+        // A square hit on a rail still bounces off.
+        pegs = line(0.2f, 0.7f, 0.8f, 0.7f);
+        PegBits.Ball b = new PegBits.Ball();
+        b.x = 0.5f;
+        b.y = 0.5f;
+        b.vy = 0.8f;
+        float lowest = 0, back = 1;
+        boolean hitIt = false;
+        for (int i = 0; i < 400; i++) {
+            if (PegBits.step(b, pegs, 0.002f, null)) hitIt = true;
+            if (hitIt) back = Math.min(back, b.y);
+        }
+        check("a square hit on a line of pegs still bounces", hitIt && back < 0.62f);
     }
 
     static void draw(List<PegBits.Peg> pegs, float h, File to) throws Exception {

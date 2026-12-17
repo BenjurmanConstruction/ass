@@ -25,6 +25,14 @@ final class PegBits {
     static final float GRAVITY = 1.2f;
     /** How much of its speed the ball keeps when it bounces off a peg, and off a brick. */
     static final float PEG_BOUNCE = 0.86f, BRICK_BOUNCE = 0.78f;
+    /** The least speed a wall sends the ball back in with, and a peg sends it off with. */
+    static final float WALL_KICK = 0.35f, PEG_KICK = 0.3f;
+    /** A ball meeting a rail of pegs with less than this share of its speed going into the
+     * rail rolls along it instead of bouncing. */
+    static final float ROLL_ANGLE = 0.45f;
+    /** A bumper's size, how fast it fires the ball, and how often it will in one shot. */
+    static final float BUMPER_R = 0.04f * SIZE, BUMPER_KICK = 0.95f;
+    static final int BUMPER_SHOTS = 5;
     /** Length of one brick, end to end. */
     static final float BRICK_LEN = 0.062f * SIZE;
     /** Center-to-center spacing of packed pegs: leaves just room for the ball. */
@@ -53,9 +61,25 @@ final class PegBits {
         int chain;
         /** Seconds left of the little swell a peg does when it's hit (drawing only). */
         float pop;
-        /** A stud sunk into a wall. */
+        /** A stud on a wall. */
         boolean wall;
         boolean hit;
+        /** Part of the table: a wall kicker. Never lights, scores or pops. */
+        boolean fixed;
+        /** Taken off the board (so a rail to it no longer exists). */
+        boolean gone;
+        /** The next peg along the same tight chain, close enough that the two make one
+         * smooth rail the ball can roll along instead of rattling over two bumps. */
+        Peg rail;
+        /** True when another peg's rail ends here (its own circle is covered by that rail). */
+        Peg railFrom;
+        /** A moving target: slides side to side around homeX by reach, at this speed. */
+        float homeX, reach, speed, phase;
+        boolean mover;
+        /** A bumper: a big round post that fires the ball up and away. Part of the table. */
+        boolean bumper;
+        /** How many times it has fired this shot (it goes soft after BUMPER_SHOTS). */
+        int kicks;
     }
 
     static final class Ball {
@@ -86,13 +110,15 @@ final class PegBits {
         b.vy += GRAVITY * dt;
         b.x += b.vx * dt;
         b.y += b.vy * dt;
+        // The walls are bumpers: they always send the ball back toward the middle with
+        // some pace, so it can't just slide down a side.
         if (b.x < BALL_R) {
             b.x = BALL_R;
-            b.vx = Math.abs(b.vx) * 0.85f;
+            b.vx = Math.max(Math.abs(b.vx) * 0.9f, WALL_KICK);
             touched = true;
         } else if (b.x > 1 - BALL_R) {
             b.x = 1 - BALL_R;
-            b.vx = -Math.abs(b.vx) * 0.85f;
+            b.vx = -Math.max(Math.abs(b.vx) * 0.9f, WALL_KICK);
             touched = true;
         }
         if (b.y < BALL_R) {
@@ -103,7 +129,29 @@ final class PegBits {
         for (int i = 0; i < pegs.size(); i++) {
             Peg p = pegs.get(i);
             float cx, cy, reach;
-            if (p.brick) {
+            Peg lit = p;
+            boolean onRail = false;
+            if (!p.brick && p.rail != null && !p.rail.gone) {
+                // Two pegs of a tight chain: one smooth rail between their centres.
+                Peg q = p.rail;
+                float m = BALL_R + PEG_R;
+                if (b.x < Math.min(p.x, q.x) - m || b.x > Math.max(p.x, q.x) + m
+                        || b.y < Math.min(p.y, q.y) - m || b.y > Math.max(p.y, q.y) + m) {
+                    continue;
+                }
+                float sx = q.x - p.x;
+                float sy = q.y - p.y;
+                float t = ((b.x - p.x) * sx + (b.y - p.y) * sy) / (sx * sx + sy * sy);
+                t = Math.max(0, Math.min(1, t));
+                cx = p.x + sx * t;
+                cy = p.y + sy * t;
+                reach = m;
+                if (t > 0.5f) lit = q;
+                onRail = true;
+            } else if (!p.brick && p.railFrom != null && !p.railFrom.gone) {
+                // Its circle is the end of the rail that comes into it: already handled.
+                continue;
+            } else if (p.brick) {
                 // Quick skip when the ball is nowhere near this brick.
                 float m = BALL_R + BRICK_R;
                 if (b.x < Math.min(p.x, p.x2) - m || b.x > Math.max(p.x, p.x2) + m
@@ -121,7 +169,7 @@ final class PegBits {
             } else {
                 cx = p.x;
                 cy = p.y;
-                reach = BALL_R + PEG_R;
+                reach = BALL_R + (p.bumper ? BUMPER_R : PEG_R);
             }
             float dx = b.x - cx;
             float dy = b.y - cy;
@@ -134,15 +182,47 @@ final class PegBits {
             b.x = cx + nx * reach;
             b.y = cy + ny * reach;
             float along = b.vx * nx + b.vy * ny;
-            if (along < 0) {
+            boolean fired = false;
+            if (along < 0 && p.bumper && p.kicks < BUMPER_SHOTS) {
+                // A live bumper fires the ball up and away, leaning toward the middle of
+                // the board. Hit from underneath it just knocks the ball back down.
+                float ax = nx * 0.7f, ay = ny - 1f;
+                if (ny > 0.6f) {
+                    ax = nx;
+                    ay = ny;
+                } else if (Math.abs(ax) < 0.3f) {
+                    ax = p.x < 0.47f ? 0.3f : p.x > 0.53f ? -0.3f : (b.vx >= 0 ? 0.3f : -0.3f);
+                }
+                float al = (float) Math.sqrt(ax * ax + ay * ay);
+                b.vx = ax / al * BUMPER_KICK;
+                b.vy = ay / al * BUMPER_KICK;
+                // The aim line looks ahead without using the bumper up.
+                if (hits != null) {
+                    p.kicks++;
+                    fired = true;
+                }
+            } else if (along < 0) {
                 // Bricks are softer than pegs. A gentle touch doesn't bounce at all, so
                 // the ball stays on a ramp and rolls along it.
                 float bounce = p.brick ? BRICK_BOUNCE : PEG_BOUNCE;
                 // A flat peg bounces the ball nearly as hard as a round one. Only a ball
                 // that is all but resting on it goes dead, so it can settle and roll off.
                 if (p.brick && -along < 0.07f) bounce = 0;
+                float speed = (float) Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+                // A ball that meets a rail at a shallow angle hugs it and rolls, which is
+                // what carries it round the inside of a curve. A square hit still bounces.
+                boolean glance = onRail && (-along < ROLL_ANGLE * speed || -along < 0.1f);
+                if (glance) bounce = 0.05f;
                 b.vx -= (1 + bounce) * along * nx;
                 b.vy -= (1 + bounce) * along * ny;
+                if (!p.brick && !glance && -along > 0.1f) {
+                    // Pegs are lively: a square hit never leaves the ball dawdling.
+                    float after = (float) Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+                    if (after > 0 && after < PEG_KICK) {
+                        b.vx *= PEG_KICK / after;
+                        b.vy *= PEG_KICK / after;
+                    }
+                }
                 if (p.brick) {
                     // Friction along the ramp, more while rolling than when bouncing, so
                     // a ball rocking in a dip settles down instead of swinging for ages.
@@ -152,9 +232,62 @@ final class PegBits {
                 }
             }
             touched = true;
-            if (hits != null && !p.hit) hits.hit(p);
+            if (hits != null && (fired || (!lit.hit && !lit.fixed))) hits.hit(lit);
         }
         return touched;
+    }
+
+    /** Takes the lit pieces off the board. */
+    static void clear(List<Peg> pegs) {
+        for (int i = pegs.size() - 1; i >= 0; i--) {
+            if (pegs.get(i).hit && !pegs.get(i).fixed) {
+                pegs.get(i).gone = true;
+                pegs.remove(i);
+            }
+        }
+    }
+
+    /** Makes every bumper live again, for a new shot. */
+    static void rearm(List<Peg> pegs) {
+        for (int i = 0; i < pegs.size(); i++) pegs.get(i).kicks = 0;
+    }
+
+    /** Moves the moving targets to where they are t seconds into the map. */
+    static void animate(List<Peg> pegs, float t) {
+        for (int i = 0; i < pegs.size(); i++) {
+            Peg p = pegs.get(i);
+            if (p.reach > 0) p.x = p.homeX + p.reach * (float) Math.sin(p.phase + p.speed * t);
+        }
+    }
+
+    /**
+     * Joins neighbours in a tight chain into rails. Each peg gets at most one rail out and
+     * one in, so a line or ring of pegs becomes one smooth run.
+     */
+    static void rails(List<Peg> pegs) {
+        float near = TIGHT * 1.12f;
+        for (int i = 0; i < pegs.size(); i++) {
+            Peg p = pegs.get(i);
+            if (p.brick || p.chain <= 0 || p.reach > 0) continue;
+            Peg best = null;
+            float bestD = near;
+            for (int j = 0; j < pegs.size(); j++) {
+                Peg q = pegs.get(j);
+                if (q == p || q.brick || q.chain != p.chain || q.railFrom != null
+                        || q.rail == p || q.reach > 0) {
+                    continue;
+                }
+                float d = (float) Math.hypot(q.x - p.x, q.y - p.y);
+                if (d < bestD) {
+                    bestD = d;
+                    best = q;
+                }
+            }
+            if (best != null) {
+                p.rail = best;
+                best.railFrom = p;
+            }
+        }
     }
 
     // ---------- boards ----------
@@ -187,20 +320,48 @@ final class PegBits {
     static void build(int lvl, float h, Random rnd, List<Peg> out) {
         out.clear();
         float top = 0.24f, bottom = h - 0.2f;
+        // The kickers go on the walls first, so every pattern is laid out round them.
+        Builder walls = new Builder(out, top, bottom, 9000);
+        walls.kickers();
         if (h < 2.2f) {
             pattern((lvl - 1) % BOARD_NAMES.length, new Builder(out, top, bottom, 0));
         } else if (mega(lvl)) {
             megaPattern((lvl / 3 - 1) % MEGA_NAMES.length, new Builder(out, top, bottom, 0));
         } else {
             int[] z = zones(lvl);
-            float gap = 0.07f, each = (bottom - top - 2 * gap) / 3f;
+            // The lanes between the zones are wide enough for a row of moving targets
+            // with room for the ball above and below it.
+            float gap = 0.11f, each = (bottom - top - 2 * gap) / 3f;
             for (int i = 0; i < 3; i++) {
                 float t = top + i * (each + gap);
                 pattern(z[i], new Builder(out, t, t + each, 1000 * i));
+                if (i < 2) slider(out, t + each + gap / 2, i == 0 ? 1 : -1, lvl);
             }
         }
-        new Builder(out, top, bottom, 9000).studs();
+        walls.studs();
+        rails(out);
         colour(lvl, rnd, out);
+    }
+
+    /**
+     * A short row of moving targets sliding side to side along the lane at y. Nothing else
+     * is in the lane, so they can't pinch the ball against another peg.
+     */
+    private static void slider(List<Peg> out, float y, int dir, int lvl) {
+        int n = 4;
+        float gap = 2 * PEG_R + 2 * BALL_R * 1.25f;
+        float width = (n - 1) * gap, reach = 0.5f - 0.1f - width / 2;
+        for (int i = 0; i < n; i++) {
+            Peg p = new Peg();
+            p.homeX = 0.5f - width / 2 + i * gap;
+            p.x = p.homeX;
+            p.y = y;
+            p.reach = reach;
+            p.speed = dir * (0.55f + 0.05f * (lvl % 4));
+            p.phase = dir > 0 ? 0 : 3.14159f;
+            p.mover = true;
+            out.add(p);
+        }
     }
 
     /** What a level is called, for the line above the board. */
@@ -331,13 +492,27 @@ final class PegBits {
 
     /** Colors: some to clear, a few green, and one bonus that moves every shot. */
     private static void colour(int lvl, Random rnd, List<Peg> out) {
-        List<Peg> pool = new ArrayList<>(out);
+        List<Peg> pool = new ArrayList<>();
+        // Kickers are part of the table and take no colour.
+        for (Peg p : out) if (!p.fixed) pool.add(p);
         java.util.Collections.shuffle(pool, rnd);
+        // Each row of moving targets carries one red: the moving target proper.
+        Peg lastMover = null;
+        for (int i = 0; i < pool.size(); i++) {
+            Peg p = pool.get(i);
+            if (p.mover && (lastMover == null || lastMover.y != p.y)) {
+                lastMover = p;
+                pool.remove(i);
+                pool.add(0, p);
+            }
+        }
         // Bigger maps carry more pegs to clear and more second-ball pegs.
         // A map is played with three balls, so there are only a few pegs to clear and they
         // have to be hunted; more of them as the levels go up.
         boolean big = out.size() > 330;
-        int gold = Math.min(pool.size() - 6, Math.min(12, 6 + lvl / 3));
+        // Twice what there used to be: the game is about score, and clearing every red
+        // with three balls is meant to be rare.
+        int gold = Math.min(pool.size() - 6, Math.min(24, 12 + 2 * (lvl / 3)));
         int wantGreen = big ? 5 : 2;
         for (int i = 0; i < gold; i++) pool.get(i).kind = 1;
         int greens = 0;
@@ -356,7 +531,7 @@ final class PegBits {
         List<Peg> blue = new ArrayList<>();
         for (Peg p : pegs) {
             if (p.kind == 3) p.kind = 0;
-            if (p.kind == 0) blue.add(p);
+            if (p.kind == 0 && !p.fixed) blue.add(p);
         }
         if (!blue.isEmpty()) blue.get(rnd.nextInt(blue.size())).kind = 3;
     }
@@ -391,7 +566,7 @@ final class PegBits {
         /** Distance from (x, y) to the nearest edge of a piece. */
         private float clearance(Peg p, float x, float y) {
             if (!p.brick) {
-                return (float) Math.hypot(x - p.x, y - p.y) - PEG_R;
+                return (float) Math.hypot(x - p.x, y - p.y) - (p.bumper ? BUMPER_R : PEG_R);
             }
             float sx = p.x2 - p.x;
             float sy = p.y2 - p.y;
@@ -471,15 +646,42 @@ final class PegBits {
         }
 
         /** Fills a region with pegs in staggered rows. */
+        /**
+         * Fills an area. It used to be a packed bunch of pegs; now it's bumpers with loose
+         * pegs between them, so the ball gets thrown about instead of rattling down a grid.
+         */
         void fill(float x0, float x1, float y0, float y1, Region keep) {
-            float rowGap = SPACING * 0.866f;
+            float cell = 0.27f;
+            int brow = 0;
+            for (float y = y0 + 0.07f; y <= y1 - 0.05f; y += cell * 0.8f, brow++) {
+                float boff = (brow % 2) * cell / 2f;
+                for (float x = x0 + 0.08f + boff; x <= x1 - 0.06f; x += cell) {
+                    if (keep == null || keep.in(x, y)) bumper(x, y);
+                }
+            }
+            float gap = SPACING * 1.45f, rowGap = gap * 0.866f;
             int row = 0;
             for (float y = y0; y <= y1 + 1e-4f; y += rowGap, row++) {
-                float off = (row % 2) * SPACING / 2f;
-                for (float x = x0 + off; x <= x1 + 1e-4f; x += SPACING) {
+                float off = (row % 2) * gap / 2f;
+                for (float x = x0 + off; x <= x1 + 1e-4f; x += gap) {
                     if (keep == null || keep.in(x, y)) peg(x, y);
                 }
             }
+        }
+
+        /** Adds a bumper if it has a clear ball's width (and a bit) all round it. */
+        boolean bumper(float x, float y) {
+            if (x < 0.12f || x > 0.88f || y < top + 0.04f || y > bottom - 0.02f) return false;
+            for (Peg p : out) {
+                if (clearance(p, x, y) - BUMPER_R < BALL_R * 2 * 1.35f) return false;
+            }
+            Peg p = new Peg();
+            p.x = x;
+            p.y = y;
+            p.bumper = true;
+            p.fixed = true;
+            out.add(p);
+            return true;
         }
 
         /**
@@ -715,12 +917,55 @@ final class PegBits {
          * as bumps the ball glances off instead of ledges it could sit on. Left and right
          * are out of step, and a stud is skipped where something already crowds the wall.
          */
+        /**
+         * Kickers: short slanted bars fixed to the walls, pointing down and in. A ball
+         * running down a side lands on one and is rolled back toward the middle. They're
+         * part of the table, so they never pop.
+         */
+        void kickers() {
+            float len = 0.085f, drop = len * 0.62f, run = len * 0.78f;
+            int k = 0;
+            for (float y = top + 0.22f; y <= bottom - 0.1f; y += 0.36f, k++) {
+                boolean left = k % 2 == 0;
+                // Slide down a little at a time until the bar has clear air round it.
+                for (int tries = 0; tries < 8; tries++) {
+                    float yy = y + tries * 0.03f;
+                    float x1 = left ? BRICK_R : 1 - BRICK_R, x2 = left ? x1 + run : x1 - run;
+                    if (airy(x1, yy, x2, yy + drop)) {
+                        Peg p = new Peg();
+                        p.brick = true;
+                        p.fixed = true;
+                        p.wall = true;
+                        p.x = x1;
+                        p.y = yy;
+                        p.x2 = x2;
+                        p.y2 = yy + drop;
+                        out.add(p);
+                        break;
+                    }
+                }
+            }
+        }
+
+        /** True if a bar between the two points keeps a ball's width clear of everything. */
+        private boolean airy(float x1, float y1, float x2, float y2) {
+            for (int i = 0; i <= 6; i++) {
+                float x = x1 + (x2 - x1) * i / 6f, y = y1 + (y2 - y1) * i / 6f;
+                for (Peg p : out) {
+                    if (clearance(p, x, y) - BRICK_R < BALL_R * 2.4f) return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Studs: pegs standing against the walls, wholly on the board and touching the
+         * wall, so there's no channel behind them for the ball to slip down.
+         */
         void studs() {
             float step = SPACING * 1.7f;
             int k = 0;
-            // Fully on the board, with room for the ball to slip between peg and wall, so
-            // nothing is cut off by the edge of the screen and nothing can trap the ball.
-            float inset = BALL_R * 2 * 1.15f + PEG_R;
+            float inset = PEG_R * 1.05f;
             for (float y = top + 0.02f; y <= bottom; y += step / 2, k++) {
                 float x = k % 2 == 0 ? inset : 1 - inset;
                 boolean clear = true;

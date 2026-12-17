@@ -49,6 +49,15 @@ public class PegsActivity extends Activity {
     private int level;
     private int score;
     private int balls;
+    /** Precision Aim shots in hand, whether the next shot is one, and the score that earns the next. */
+    private int precision;
+    private boolean armed;
+    private int nextPrecisionAt;
+    private Button aimBtn;
+    /** A Precision Aim shot is earned every this many points. */
+    private static final int PRECISION_EVERY = 30000;
+    /** Clearing every red peg on a map is rare, and pays like it. */
+    private static final int CLEAR_BONUS = 500000, CLEAR_PER_BALL = 50000;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -82,6 +91,25 @@ public class PegsActivity extends Activity {
         LinearLayout.LayoutParams lk = new LinearLayout.LayoutParams(Ui.dp(this, 64),
                 Ui.dp(this, 40));
         lk.rightMargin = Ui.dp(this, 6);
+        aimBtn = small("Aim+ 0");
+        aimBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (precision <= 0) {
+                    Toast.makeText(PegsActivity.this, "Precision Aim: a free shot that shows "
+                            + "its whole path. You earn one every " + String.format(Locale.US,
+                            "%,d", PRECISION_EVERY) + " points.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                armed = !armed;
+                paint();
+                board.invalidate();
+            }
+        });
+        LinearLayout.LayoutParams ak = new LinearLayout.LayoutParams(Ui.dp(this, 84),
+                Ui.dp(this, 40));
+        ak.rightMargin = Ui.dp(this, 6);
+        bar.addView(aimBtn, ak);
         bar.addView(look, lk);
         bar.addView(how, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 40)));
         root.addView(bar, Ui.full(this, 0));
@@ -176,6 +204,9 @@ public class PegsActivity extends Activity {
         level = 1;
         score = 0;
         balls = BALLS;
+        precision = 0;
+        armed = false;
+        nextPrecisionAt = PRECISION_EVERY;
         board.build(level);
         paint();
     }
@@ -185,11 +216,16 @@ public class PegsActivity extends Activity {
                 + "%d   •   x%d   •   %,d", level,
                 board.title(level), balls, board.goldLeft(),
                 board.multiplier(), score));
+        if (aimBtn != null) {
+            aimBtn.setText(armed ? "AIM ON" : "Aim+ " + precision);
+            aimBtn.setAlpha(precision > 0 ? 1f : 0.5f);
+        }
     }
 
     /** Called by the board when a shot has finished and its pegs are cleared. */
     private void shotDone(int points, boolean caught, int feverBonus) {
         score += points + feverBonus;
+        earnPrecision();
         if (caught) {
             balls++;
             Toast.makeText(this, "In the bucket. Free ball!", Toast.LENGTH_SHORT).show();
@@ -201,8 +237,9 @@ public class PegsActivity extends Activity {
                     Toast.LENGTH_SHORT).show();
         }
         if (board.goldLeft() == 0) {
-            int bonus = balls * 1000;
+            int bonus = CLEAR_BONUS + balls * CLEAR_PER_BALL;
             score += bonus;
+            earnPrecision();
             Sfx.play(this, Sfx.BIG_WIN);
             final int cleared = level;
             level++;
@@ -210,19 +247,40 @@ public class PegsActivity extends Activity {
             board.build(level);
             paint();
             new AlertDialog.Builder(this)
-                    .setTitle("Level " + cleared + " cleared!")
-                    .setMessage(String.format(Locale.US, "Final shot bonus: %,d\nBalls left "
-                            + "bonus: %,d\nScore: %,d\n\nNext board: %s", feverBonus, bonus,
+                    .setTitle("MAP " + cleared + " CLEARED!")
+                    .setMessage(String.format(Locale.US, "Every red peg gone. That's rare."
+                            + "\n\nFinal shot bonus: %,d\nClear bonus: %,d\nScore: %,d"
+                            + "\n\nNext board: %s", feverBonus, bonus,
                             score, board.title(level)))
                     .setPositiveButton("Next level", null)
                     .show();
             return;
         }
-        if (balls <= 0) {
+        if (balls <= 0 && precision <= 0) {
             outOfBalls();
             return;
         }
+        // No balls left but a Precision Aim shot in hand: that's the next shot.
+        if (balls <= 0) armed = true;
         paint();
+    }
+
+    /** Hands out a Precision Aim shot for every PRECISION_EVERY points passed. */
+    private void earnPrecision() {
+        int won = 0;
+        while (score >= nextPrecisionAt && won < 3) {
+            nextPrecisionAt += PRECISION_EVERY;
+            won++;
+        }
+        // A huge bonus doesn't hand out a pile of them: three at most, then catch up.
+        if (score >= nextPrecisionAt) {
+            nextPrecisionAt = (score / PRECISION_EVERY + 1) * PRECISION_EVERY;
+        }
+        if (won > 0) {
+            precision += won;
+            Toast.makeText(this, "Precision Aim earned! Tap Aim+ to use it.",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     /**
@@ -247,6 +305,7 @@ public class PegsActivity extends Activity {
                     public void onClick(DialogInterface d, int w) {
                         level++;
                         balls = BALLS;
+                        armed = false;
                         board.build(level);
                         paint();
                     }
@@ -328,9 +387,15 @@ public class PegsActivity extends Activity {
                         + "Hold an arrow and the aim swings faster the longer you hold; tap "
                         + "it for a fine nudge, or just touch the board where you want to "
                         + "aim.\n\n"
-                        + "You get " + BALLS + " balls a map. Run out and you can still move on to "
-                        + "the next map. Clear every red peg and each ball left over "
-                        + "is worth 1,000. When the game ends you earn 1 Knowledge Point "
+                        + "You get " + BALLS + " balls a map, and it's a game for score: run "
+                        + "out and you move on to the next map. Clearing every red peg is "
+                        + "rare and pays 500,000, plus 50,000 a ball left.\n\n"
+                        + "Bumpers fire the ball back up. Bars on the walls kick it toward "
+                        + "the middle. A line or curve of pegs packed tight is a rail: come "
+                        + "in at a shallow angle and the ball rolls along it. The rows that "
+                        + "slide side to side each carry a red peg.\n\n"
+                        + "Every 30,000 points earns a Precision Aim: a free shot that shows "
+                        + "its whole path. Tap Aim+ to use one.\n\nWhen the game ends you earn 1 Knowledge Point "
                         + "per 10,000 points, up to 25 a game and " + DAILY_KP + " a day.")
                 .setPositiveButton("Got it", null)
                 .show();
@@ -365,6 +430,31 @@ public class PegsActivity extends Activity {
             float life;
         }
 
+        /** A shockwave spreading from a hit. */
+        private final class Ring {
+            float x, y, life, span, size;
+            int color;
+        }
+
+        private final List<Ring> rings = new ArrayList<>();
+        /** Seconds the map has been on screen: drives the moving targets. */
+        private float mapClock;
+        /** A brief flash over the whole board when a red peg goes. */
+        private float flash;
+        private Shader glowShade, bucketShade, bumperShade, steelShade;
+        /** Tints for the glow: the four peg colours, the bumper's amber, the bucket's gold. */
+        private final android.graphics.ColorFilter[] tints = new android.graphics.ColorFilter[6];
+
+        {
+            int[] c = {0xFFF2C230, 0xFFFF4B3A, 0xFF7BD63F, 0xFFFF6B9D, 0xFFFFB347, 0xFFFFC65C};
+            for (int i = 0; i < c.length; i++) {
+                tints[i] = new android.graphics.PorterDuffColorFilter(c[i],
+                        android.graphics.PorterDuff.Mode.MULTIPLY);
+            }
+        }
+
+        private final android.graphics.PorterDuffXfermode addMode =
+                new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD);
         private final List<Spark> sparks = new ArrayList<>();
         private final List<Rise> rises = new ArrayList<>();
         private final List<Ghost> ghosts = new ArrayList<>();
@@ -372,8 +462,20 @@ public class PegsActivity extends Activity {
 
         private void burst(PegBits.Peg p, int points) {
             float px = p.brick ? (p.x + p.x2) / 2 : p.x, py = p.brick ? (p.y + p.y2) / 2 : p.y;
-            int n = p.kind == 0 ? 5 : 10;
-            for (int i = 0; i < n && sparks.size() < 160; i++) {
+            int n = p.bumper ? 14 : p.kind == 0 ? 7 : 16;
+            int tone = p.bumper ? 0xFFFFB347 : colors[p.kind];
+            if (rings.size() < 40) {
+                Ring g = new Ring();
+                g.x = px;
+                g.y = py;
+                g.span = p.kind == 1 || p.kind == 3 || p.bumper ? 0.5f : 0.32f;
+                g.life = g.span;
+                g.size = p.bumper ? 0.11f : p.kind == 1 || p.kind == 3 ? 0.1f : 0.05f;
+                g.color = tone;
+                rings.add(g);
+            }
+            if (p.kind == 1) flash = 0.12f;
+            for (int i = 0; i < n && sparks.size() < 260; i++) {
                 Spark s = new Spark();
                 double a = rnd.nextFloat() * Math.PI * 2;
                 float v = 0.15f + rnd.nextFloat() * 0.35f;
@@ -381,8 +483,9 @@ public class PegsActivity extends Activity {
                 s.y = py;
                 s.vx = (float) Math.cos(a) * v;
                 s.vy = (float) Math.sin(a) * v - 0.15f;
-                s.life = 0.35f + rnd.nextFloat() * 0.3f;
-                s.color = colors[p.kind];
+                s.life = 0.35f + rnd.nextFloat() * 0.4f;
+                // Every third fleck is white-hot.
+                s.color = i % 3 == 0 ? 0xFFFFFFFF : tone;
                 sparks.add(s);
             }
             if (points >= 100 && rises.size() < 24) {
@@ -392,7 +495,17 @@ public class PegsActivity extends Activity {
                 r.life = 0.9f;
                 r.text = "+" + (points >= 1000 ? String.format(Locale.US, "%,d", points)
                         : String.valueOf(points));
-                r.color = colors[p.kind];
+                r.color = tone;
+                rises.add(r);
+            }
+            // Call out a long run every ten pegs.
+            if (!p.bumper && shotHits > 0 && shotHits % 10 == 0 && rises.size() < 26) {
+                Rise r = new Rise();
+                r.x = Math.max(0.15f, Math.min(0.85f, px));
+                r.y = py - PEG_R * 5;
+                r.life = 1.1f;
+                r.text = shotHits + " PEGS!";
+                r.color = 0xFFFFFFFF;
                 rises.add(r);
             }
         }
@@ -416,6 +529,12 @@ public class PegsActivity extends Activity {
                 r.y -= 0.07f * dt;
                 if (r.life <= 0) rises.remove(i);
             }
+            for (int i = rings.size() - 1; i >= 0; i--) {
+                Ring g = rings.get(i);
+                g.life -= dt;
+                if (g.life <= 0) rings.remove(i);
+            }
+            if (flash > 0) flash -= dt;
             for (int i = ghosts.size() - 1; i >= 0; i--) {
                 Ghost g = ghosts.get(i);
                 g.life -= dt;
@@ -771,6 +890,7 @@ public class PegsActivity extends Activity {
             shooting = false;
             fever = false;
             PegBits.build(lvl, worldUnits(), rnd, pegs);
+            mapClock = 0;
             camY = 0;
             lookAt = 0;
             goldAtStart = Math.max(1, goldLeft());
@@ -804,7 +924,9 @@ public class PegsActivity extends Activity {
         }
 
         void shoot() {
-            if (shooting || balls <= 0 || getWidth() <= 0) return;
+            boolean free = armed && precision > 0;
+            if (shooting || (balls <= 0 && !free) || getWidth() <= 0) return;
+            PegBits.rearm(pegs);
             PegBits.Ball b = new PegBits.Ball();
             b.x = 0.5f + (float) Math.sin(angle) * 0.05f;
             b.y = CANNON_Y + (float) Math.cos(angle) * 0.05f;
@@ -818,7 +940,13 @@ public class PegsActivity extends Activity {
             fever = false;
             caught = false;
             feverBonus = 0;
-            balls--;
+            // A Precision Aim shot is a free ball.
+            if (free) {
+                precision--;
+                armed = false;
+            } else {
+                balls--;
+            }
             shotHits = 0;
             shotPoints = 0;
             shotClock = 0;
@@ -836,6 +964,16 @@ public class PegsActivity extends Activity {
         }
 
         private void hitPeg(PegBits.Peg p) {
+            if (p.bumper) {
+                // A bumper pays a little every time it fires, and stays on the board.
+                int pts = 50 * multiplier();
+                shotPoints += pts;
+                p.pop = 0.25f;
+                lastNewHit = shotClock;
+                burst(p, pts);
+                Sfx.play(getContext(), Sfx.CLACK);
+                return;
+            }
             int before = multiplier();
             p.hit = true;
             p.pop = 0.2f;
@@ -867,7 +1005,8 @@ public class PegsActivity extends Activity {
 
         private void clearHit() {
             for (int i = pegs.size() - 1; i >= 0; i--) {
-                if (pegs.get(i).hit) {
+                if (pegs.get(i).hit && !pegs.get(i).fixed) {
+                    pegs.get(i).gone = true;
                     if (ghosts.size() < 400) {
                         Ghost g = new Ghost();
                         g.peg = pegs.get(i);
@@ -886,6 +1025,8 @@ public class PegsActivity extends Activity {
             }
             bucketPhase += dt * 0.75f;
             shotClock += dt;
+            mapClock += dt;
+            PegBits.animate(pegs, mapClock);
             // A ball that rolls or rocks about without lighting anything new for a while
             // (say in the bottom of a bowl) pops what it lit, so it can drop on through.
             if (shotClock - lastNewHit > PegBits.NOTHING_NEW_SECONDS) {
@@ -944,6 +1085,8 @@ public class PegsActivity extends Activity {
                 for (int i = 0; i < 6 && shooting; i++) advance(dt / 6f);
             } else {
                 bucketPhase += 0.012f;
+                mapClock += 0.016f;
+                PegBits.animate(pegs, mapClock);
             }
 
             float frame = lastFrame == 0 ? 0 : Math.min(0.05f, (now - lastFrame) / 1000f);
@@ -993,23 +1136,27 @@ public class PegsActivity extends Activity {
             h = hu * w;
 
             // The aim line: the path up to the first bounce and a little after.
-            if (!shooting && balls > 0) {
+            boolean precise = armed && precision > 0;
+            if (!shooting && (balls > 0 || precise)) {
                 PegBits.Ball t = new PegBits.Ball();
                 t.x = 0.5f + (float) Math.sin(angle) * 0.05f;
                 t.y = CANNON_Y + (float) Math.cos(angle) * 0.05f;
                 t.vx = (float) Math.sin(angle) * SPEED;
                 t.vy = (float) Math.cos(angle) * SPEED;
                 int afterBounce = -1;
-                paint.setColor(0xDDFFE9B0);
-                for (int i = 0; i < 520; i++) {
+                paint.setColor(precise ? 0xFFFFFFFF : 0xDDFFE9B0);
+                // Precision Aim follows the ball through its bounces for about four seconds.
+                int most = precise ? 1000 : 520;
+                for (int i = 0; i < most; i++) {
                     boolean hit = step(t, 0.004f, false);
                     if (hit && afterBounce < 0) afterBounce = 0;
-                    if (afterBounce >= 0 && ++afterBounce > 55) break;
+                    if (!precise && afterBounce >= 0 && ++afterBounce > 55) break;
                     if (t.y > hu) break;
-                    if (i % 6 == 0) {
-                        paint.setAlpha(afterBounce > 0 ? 110 : 220);
-                        cv.drawCircle(t.x * w, t.y * w, (afterBounce > 0 ? 0.005f : 0.007f) * w,
-                                paint);
+                    if (i % (precise ? 4 : 6) == 0) {
+                        paint.setAlpha(precise ? Math.max(90, 255 - i / 5)
+                                : afterBounce > 0 ? 110 : 220);
+                        cv.drawCircle(t.x * w, t.y * w, (precise ? 0.0065f
+                                : afterBounce > 0 ? 0.005f : 0.007f) * w, paint);
                     }
                 }
                 paint.setAlpha(255);
@@ -1051,23 +1198,7 @@ public class PegsActivity extends Activity {
                 }
                 paint.setFakeBoldText(false);
             } else {
-                // The bucket: wider at the top, like a real one.
-                float bx = bucketX() * w;
-                float half = BUCKET_HALF * w;
-                path.reset();
-                path.moveTo(bx - half, h - 0.075f * w);
-                path.lineTo(bx + half, h - 0.075f * w);
-                path.lineTo(bx + half * 0.8f, h);
-                path.lineTo(bx - half * 0.8f, h);
-                path.close();
-                paint.setColor(Ui.ACCENT_LO);
-                cv.drawPath(path, paint);
-                paint.setColor(0xFF10141F);
-                rect.set(bx - half * 0.86f, h - 0.065f * w, bx + half * 0.86f, h - 0.03f * w);
-                cv.drawRoundRect(rect, 0.012f * w, 0.012f * w, paint);
-                paint.setColor(Ui.ACCENT_HI);
-                rect.set(bx - half, h - 0.082f * w, bx + half, h - 0.068f * w);
-                cv.drawRoundRect(rect, 0.007f * w, 0.007f * w, paint);
+                drawBucket(cv, bucketX() * w, h, w);
             }
 
             // The cannon.
@@ -1091,11 +1222,32 @@ public class PegsActivity extends Activity {
 
             // Sparks thrown off the pegs.
             paint.setShader(null);
+            // Shockwaves first, then the flecks as short bright streaks. Both add light.
+            paint.setXfermode(addMode);
+            paint.setStyle(Paint.Style.STROKE);
+            for (Ring g : rings) {
+                float k = 1 - g.life / g.span;
+                paint.setColor(g.color);
+                paint.setAlpha((int) (230 * (1 - k)));
+                paint.setStrokeWidth(0.012f * w * (1 - k) + 0.002f * w);
+                cv.drawCircle(g.x * w, g.y * w, (PEG_R + g.size * k) * w, paint);
+            }
+            paint.setStrokeCap(Paint.Cap.ROUND);
             for (Spark s : sparks) {
                 paint.setColor(s.color);
                 paint.setAlpha((int) (255 * Math.min(1, s.life / 0.3f)));
-                cv.drawCircle(s.x * w, s.y * w, 0.0045f * w, paint);
+                paint.setStrokeWidth(0.006f * w);
+                cv.drawLine(s.x * w, s.y * w, (s.x - s.vx * 0.035f) * w,
+                        (s.y - s.vy * 0.035f) * w, paint);
             }
+            paint.setStrokeCap(Paint.Cap.BUTT);
+            paint.setStyle(Paint.Style.FILL);
+            if (flash > 0) {
+                paint.setColor(0xFFFF6A4A);
+                paint.setAlpha((int) (40 * flash / 0.12f));
+                cv.drawRect(0, camY * w, w, (camY + viewUnits) * w, paint);
+            }
+            paint.setXfermode(null);
             paint.setAlpha(255);
             for (PegBits.Ball b : flying) {
                 // A warm streak behind the ball, thinner and fainter toward its tail.
@@ -1194,10 +1346,137 @@ public class PegsActivity extends Activity {
                         new int[]{tint(c, 1.6f), c, tint(c, 0.85f), tint(c, 0.5f)},
                         new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP);
             }
+            // A soft round glow, drawn scaled and tinted under anything that's lit.
+            glowShade = new RadialGradient(0, 0, 1f, new int[]{0xFFFFFFFF, 0x99FFFFFF,
+                    0x33FFFFFF, 0x00FFFFFF}, new float[]{0f, 0.25f, 0.6f, 1f},
+                    Shader.TileMode.CLAMP);
+            float bh = BUCKET_HALF * w;
+            bucketShade = new LinearGradient(-bh, 0, bh, 0, new int[]{0xFF6B3A12, 0xFFD98B2B,
+                    0xFFFFE08A, 0xFFE0952E, 0xFF7A4315}, new float[]{0f, 0.25f, 0.45f, 0.7f, 1f},
+                    Shader.TileMode.CLAMP);
+            float bmp = PegBits.BUMPER_R * w;
+            bumperShade = new RadialGradient(-bmp * 0.3f, -bmp * 0.35f, bmp * 1.4f,
+                    new int[]{0xFFFFF1C2, 0xFFFF9A3D, 0xFFB3401F}, new float[]{0f, 0.5f, 1f},
+                    Shader.TileMode.CLAMP);
+            steelShade = new LinearGradient(0, -t, 0, t, new int[]{0xFFF3E9DA, 0xFFB9AC9A,
+                    0xFF6E6457}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
             float br = BALL_R * w;
             ballShade = new RadialGradient(-br * 0.35f, -br * 0.4f, br * 1.5f,
                     new int[]{0xFFFFFFFF, 0xFFD5DCE6, 0xFF6B7585},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+        }
+
+        /** The free-ball bucket: brushed brass with a glowing mouth and a bright rim. */
+        private void drawBucket(Canvas cv, float bx, float h, float w) {
+            float half = BUCKET_HALF * w, top = h - 0.078f * w, lip = 0.016f * w;
+            float beat = 0.5f + 0.5f * (float) Math.sin(SystemClock.uptimeMillis() / 300.0);
+            // A warm light spilling up out of the mouth.
+            paint.setXfermode(addMode);
+            paint.setShader(glowShade);
+            paint.setColorFilter(tints[5]);
+            cv.save();
+            cv.translate(bx, top);
+            cv.scale(half * (1.25f + 0.15f * beat), 0.06f * w * (1f + 0.3f * beat));
+            cv.drawCircle(0, 0, 1f, paint);
+            cv.restore();
+            paint.setColorFilter(null);
+            paint.setShader(null);
+            paint.setXfermode(null);
+            // Shadow, then the body: wide at the mouth, rounded at the foot.
+            path.reset();
+            path.moveTo(bx - half, top);
+            path.lineTo(bx + half, top);
+            path.lineTo(bx + half * 0.78f, h - 0.012f * w);
+            path.quadTo(bx + half * 0.76f, h, bx + half * 0.66f, h);
+            path.lineTo(bx - half * 0.66f, h);
+            path.quadTo(bx - half * 0.76f, h, bx - half * 0.78f, h - 0.012f * w);
+            path.close();
+            cv.save();
+            cv.translate(0.005f * w, 0.004f * w);
+            paint.setColor(0x66000000);
+            cv.drawPath(path, paint);
+            cv.restore();
+            cv.save();
+            cv.translate(bx, 0);
+            path.offset(-bx, 0);
+            paint.setShader(bucketShade);
+            cv.drawPath(path, paint);
+            paint.setShader(null);
+            // Two dark bands round the body, like hoops.
+            paint.setColor(0x553A1D08);
+            rect.set(-half * 0.93f, top + 0.028f * w, half * 0.93f, top + 0.036f * w);
+            cv.drawRect(rect, paint);
+            rect.set(-half * 0.84f, top + 0.052f * w, half * 0.84f, top + 0.058f * w);
+            cv.drawRect(rect, paint);
+            // The mouth: a dark opening with a glowing floor.
+            paint.setColor(0xFF1C0E06);
+            rect.set(-half * 0.94f, top - lip * 0.55f, half * 0.94f, top + lip * 0.9f);
+            cv.drawOval(rect, paint);
+            paint.setColor(0xFFFFB347);
+            paint.setAlpha((int) (70 + 80 * beat));
+            rect.set(-half * 0.7f, top - lip * 0.1f, half * 0.7f, top + lip * 0.75f);
+            cv.drawOval(rect, paint);
+            paint.setAlpha(255);
+            // The rim: a bright ring round the mouth.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(0.007f * w);
+            paint.setColor(0xFFFFF1C2);
+            rect.set(-half, top - lip * 0.7f, half, top + lip);
+            cv.drawOval(rect, paint);
+            paint.setStyle(Paint.Style.FILL);
+            // A glint that slides along the rim.
+            float gx = half * 0.8f * (float) Math.sin(SystemClock.uptimeMillis() / 700.0);
+            paint.setColor(0xFFFFFFFF);
+            paint.setAlpha(200);
+            cv.drawCircle(gx, top - lip * 0.55f, 0.006f * w, paint);
+            paint.setAlpha(255);
+            cv.restore();
+        }
+
+        /** A bumper: a domed post with a ring that flares when it fires. */
+        private void drawBumper(Canvas cv, PegBits.Peg p, float w) {
+            float x = p.x * w, y = p.y * w, r = PegBits.BUMPER_R * w;
+            float fire = p.pop > 0 ? p.pop / 0.25f : 0;
+            boolean live = p.kicks < PegBits.BUMPER_SHOTS;
+            paint.setShader(null);
+            if (fire > 0) {
+                paint.setXfermode(addMode);
+                paint.setShader(glowShade);
+                paint.setColorFilter(tints[4]);
+                cv.save();
+                cv.translate(x, y);
+                cv.scale(r * (2.2f + fire), r * (2.2f + fire));
+                cv.drawCircle(0, 0, 1f, paint);
+                cv.restore();
+                paint.setColorFilter(null);
+                paint.setShader(null);
+                paint.setXfermode(null);
+            }
+            paint.setColor(0x66000000);
+            cv.drawCircle(x + 0.005f * w, y + 0.006f * w, r * 1.08f, paint);
+            // The outer ring, then the dome.
+            paint.setColor(live ? 0xFFFFE9B0 : 0xFF8A7F70);
+            cv.drawCircle(x, y, r * (1.08f + 0.12f * fire), paint);
+            paint.setColor(0xFF3A1D12);
+            cv.drawCircle(x, y, r * 0.9f, paint);
+            cv.save();
+            cv.translate(x, y);
+            float sc = 1 + 0.15f * fire;
+            cv.scale(sc, sc);
+            paint.setShader(bumperShade);
+            if (!live) paint.setAlpha(120);
+            cv.drawCircle(0, 0, r * 0.78f, paint);
+            paint.setAlpha(255);
+            paint.setShader(null);
+            cv.restore();
+            // An arrow on the dome: this thing sends you up.
+            paint.setColor(live ? 0xFFFFFFFF : 0x99FFFFFF);
+            path.reset();
+            path.moveTo(x, y - r * 0.42f);
+            path.lineTo(x + r * 0.36f, y + r * 0.12f);
+            path.lineTo(x - r * 0.36f, y + r * 0.12f);
+            path.close();
+            cv.drawPath(path, paint);
         }
 
         /** Draws one peg or brick with its shadow, shading and, when lit, a glow. */
@@ -1205,6 +1484,10 @@ public class PegsActivity extends Activity {
             int shade = p.hit ? 4 : p.kind;
             float sx = 0.004f * w;
             float sy = 0.005f * w;
+            if (p.bumper) {
+                drawBumper(cv, p, w);
+                return;
+            }
             if (p.brick) {
                 float x1 = p.x * w;
                 float y1 = p.y * w;
@@ -1236,7 +1519,7 @@ public class PegsActivity extends Activity {
                 cv.save();
                 cv.translate(x1, y1);
                 cv.rotate(deg);
-                paint.setShader(brickShade[shade]);
+                paint.setShader(p.fixed ? steelShade : brickShade[shade]);
                 rect.set(-over, -t, len + over, t);
                 cv.drawRoundRect(rect, t, t, paint);
                 paint.setShader(null);
@@ -1249,9 +1532,42 @@ public class PegsActivity extends Activity {
                 float swell = p.pop > 0 ? 1 + 0.55f * (p.pop / 0.2f) : 1;
                 paint.setShader(null);
                 if (p.hit) {
-                    paint.setColor((colors[p.kind] & 0x00FFFFFF) | 0x66000000);
-                    cv.drawCircle(x, y, r * 1.9f, paint);
-                } else if (p.kind == 1 || p.kind == 3) {
+                    // Lit: a wide coloured glow that pulses, with a white-hot heart. The
+                    // glow adds to what's under it, so neighbours melt into one streak.
+                    float beat = 0.5f + 0.5f * (float) Math.sin(
+                            SystemClock.uptimeMillis() / 130.0 + p.x * 31 + p.y * 17);
+                    float gr = r * (3.1f + 0.7f * beat);
+                    paint.setXfermode(addMode);
+                    paint.setShader(glowShade);
+                    paint.setColorFilter(tints[p.kind]);
+                    cv.save();
+                    cv.translate(x, y);
+                    cv.scale(gr, gr);
+                    cv.drawCircle(0, 0, 1f, paint);
+                    cv.restore();
+                    paint.setColorFilter(null);
+                    paint.setShader(null);
+                    paint.setXfermode(null);
+                    // Four thin rays that turn slowly.
+                    paint.setColor(0xFFFFFFFF);
+                    paint.setAlpha((int) (90 + 90 * beat));
+                    paint.setStrokeWidth(r * 0.22f);
+                    float turn = SystemClock.uptimeMillis() / 600f + p.x * 12;
+                    for (int k = 0; k < 2; k++) {
+                        float ca = (float) Math.cos(turn + k * 1.5708f) * r * (2.0f + 0.5f * beat);
+                        float sa = (float) Math.sin(turn + k * 1.5708f) * r * (2.0f + 0.5f * beat);
+                        cv.drawLine(x - ca, y - sa, x + ca, y + sa, paint);
+                    }
+                    paint.setAlpha(255);
+                } else if (p.mover) {
+                    // A moving target wears a thin ring so it reads as different.
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(r * 0.22f);
+                    paint.setColor(0xCCFFFFFF);
+                    cv.drawCircle(x, y, r * 1.65f, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                }
+                if (!p.hit && (p.kind == 1 || p.kind == 3)) {
                     // The pegs that matter breathe a soft glow, each a little out of step.
                     float beat = 0.5f + 0.5f * (float) Math.sin(
                             SystemClock.uptimeMillis() / 420.0 + p.x * 9 + p.y * 7);

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v78**.
+- Latest release: **v79**.
 
 ## Standing rules
 
@@ -964,6 +964,40 @@ User asked to keep the code organized. `TheoryMore.read` now builds its cards th
 small `card(k, in)` switch instead of eight copied try/catch blocks. No behaviour change.
 House rules that keep it tidy: one pure-Java class per feature with a matching check under
 `tools/`, Android screens only draw, and every release gets a section here.
+
+## v79: Peg Pop overhaul (score game, bumpers, rails, movers, Precision Aim, effects)
+
+Asked for, over several messages: twice the reds and a rare, huge clear bonus; the ball
+keeps going down the sides; curves and slanted lines of round pegs should let the ball roll;
+packed bunches of pegs are "stupid", replace with bumpers that shoot the ball up; moving
+targets; a Precision Aim tool earned by score; much better lit-peg effects and bucket.
+
+Engine (`PegBits`, checks in `tools/peg-check/TPeg`, numbers from `tools/peg-check/PegStats`):
+- **Reds**: `min(24, 12 + 2*(lvl/3))`. Clear bonus 500,000 + 50,000 a ball (`PegsActivity`).
+  In 180 simulated unaimed games no map was cleared: about 12 of 20 reds are left.
+- **Sides**: walls are bumpers (`WALL_KICK`), fixed slanted **kickers** on the walls
+  (`Builder.kickers`, laid first so patterns form round them), studs now touch the wall
+  (no channel behind them). Measured: time near a wall 23.8% to 20.8%, balls leaving by a
+  wall 33.5% to 26.9%. A modest change, not a cure; the ball was already spread evenly.
+- **Rails**: `rails()` links neighbours in a tight chain (`Peg.rail/railFrom`); the ball
+  collides with the smooth capsule between them, and a shallow hit (`ROLL_ANGLE`) barely
+  bounces, so it rolls down a slanted line or round the inside of a curve. Square hits still
+  bounce. Rails skip pegs that are `gone`, so anything removing pegs must set it
+  (`PegBits.clear` does).
+- **Lively pegs**: a square hit never leaves slower than `PEG_KICK`.
+- **Bumpers** (`Peg.bumper`, fixed): `Builder.fill` no longer packs a grid; it places
+  bumpers with loose pegs between. Fire up and toward the middle at `BUMPER_KICK`, at most
+  `BUMPER_SHOTS` a shot (`rearm()` each shot), 50 x multiplier a fire. The aim trace
+  (hits == null) doesn't use them up.
+- **Moving targets**: `slider()` puts a row of four in each lane between zones (zoned maps
+  only, not the whole-map designs), each row carries a red. `animate(pegs, t)` moves them;
+  the lane is 0.11 tall so nothing can pinch the ball.
+- **Precision Aim**: one per 30,000 points (max three at once from one shot). Aim+ button;
+  armed, the shot is free and the aim line follows about four seconds of bounces. With
+  moving targets or bumpers in the way the line is a guide, not a promise.
+- **Looks**: additive glow + turning rays on lit pegs, shockwave rings, streak sparks, a red
+  flash, "N PEGS!" call-outs, brass bucket with glowing mouth. Canvas work, **not seen on a
+  device**; if it stutters, the additive glow per lit peg is the first thing to cut.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

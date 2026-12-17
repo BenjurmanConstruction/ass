@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v77**.
+- Latest release: **v78**.
 
 ## Standing rules
 
@@ -957,6 +957,13 @@ them moves the three scores**: each is a second opinion. `Theory.Out.more` holds
 10. Morning call graded: `TheoryData.keepCall` saves the first reading between 4 and 11 AM NY
     (pref `theoryCalls`: ymd, Today score, SPY price); `TheoryMore.grade` marks it after the
     close. Only counts mornings the user (or the 9:10 brief) actually loads Market Theory.
+
+## v78: tidy-up only
+
+User asked to keep the code organized. `TheoryMore.read` now builds its cards through one
+small `card(k, in)` switch instead of eight copied try/catch blocks. No behaviour change.
+House rules that keep it tidy: one pure-Java class per feature with a matching check under
+`tools/`, Android screens only draw, and every release gets a section here.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

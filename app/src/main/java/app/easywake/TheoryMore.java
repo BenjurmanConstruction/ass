@@ -55,49 +55,38 @@ final class TheoryMore {
     static List<Sec> read(Theory.In in, Theory.Out out) {
         List<Sec> all = new ArrayList<>();
         if (in == null) return all;
-        Object[] made = new Object[8];
-        try {
-            made[0] = warnings(in);
-        } catch (Throwable t) {
-            made[0] = null;
+        // One card at a time, so a bad feed costs its own card and nothing else.
+        for (int k = 0; k < 8; k++) {
+            try {
+                Sec s = card(k, in);
+                if (s != null) all.add(s);
+            } catch (Throwable t) {
+                // That card is left out this time.
+            }
         }
-        try {
-            made[1] = heavyDays(in);
-        } catch (Throwable t) {
-            made[1] = null;
-        }
-        try {
-            made[2] = highsLows(in.wide);
-        } catch (Throwable t) {
-            made[2] = null;
-        }
-        try {
-            made[3] = upVolume(in.quote);
-        } catch (Throwable t) {
-            made[3] = null;
-        }
-        try {
-            made[4] = gap(in);
-        } catch (Throwable t) {
-            made[4] = null;
-        }
-        try {
-            made[5] = chips(in.smh, in.spy);
-        } catch (Throwable t) {
-            made[5] = null;
-        }
-        try {
-            made[6] = optionLevels(in.opt, in.spy);
-        } catch (Throwable t) {
-            made[6] = null;
-        }
-        try {
-            made[7] = earningsBoard(in.quote, in.wide, in.now);
-        } catch (Throwable t) {
-            made[7] = null;
-        }
-        for (Object o : made) if (o != null) all.add((Sec) o);
         return all;
+    }
+
+    /** The cards in the order they're shown. */
+    private static Sec card(int k, Theory.In in) {
+        switch (k) {
+            case 0:
+                return warnings(in);
+            case 1:
+                return heavyDays(in);
+            case 2:
+                return highsLows(in.wide);
+            case 3:
+                return upVolume(in.quote);
+            case 4:
+                return gap(in);
+            case 5:
+                return chips(in.smh, in.spy);
+            case 6:
+                return optionLevels(in.opt, in.spy);
+            default:
+                return earningsBoard(in.quote, in.wide, in.now);
+        }
     }
 
     // ------------------------------------------------------------------ warning signs

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v81**.
+- Latest release: **v82**.
 
 ## Standing rules
 
@@ -1044,6 +1044,25 @@ a fast ball gets a "weak ass bounce" off pegs and bumpers.
 - **Hard hits**: bounce rises by up to 0.12 above 0.7 speed into the surface (a 1.8 hit
   keeps about all its speed; never more). `Ball.impact` scales the sparks, ring and peg jump.
 - Test games: 30 s a shot (was 32), unstick rules fired 217 times in 540 shots (was 703).
+
+## v82: Peg Pop: ball colours, one-piece bucket, dark backdrops, five ball-run maps
+
+Asked for: ball too white (yellowish tint or a choice of colours); the bucket's ramps look
+like loose pegs, make the bucket look built with them; some backdrop details look like part
+of the map; backdrops can be dark, not all sunrises; new maps that show the ball off.
+
+- **Ball colour**: Cream (default), Gold, Orange, Lime, Pink. How > "Ball colour". Pref
+  `pegBall`; `BoardView.ballColour()` builds the shade, halo tint and trail colour.
+- **Bucket**: the ramp pieces are still two fixed bricks for the physics, but `drawPiece`
+  skips them and `drawBucket` draws brass lips along the same lines, joined to the body.
+- **Backdrops**: removed everything small and round or leaf-like (ember dots, forest leaves,
+  small lantern lights), which read as pegs. Four dark scenes added (night ridge, cave, coals,
+  night woods); `THEME_ORDER` alternates dark and bright. No blue.
+- **Five whole-map designs** (`MEGA_NAMES` now 15, new ones first in the rotation): Marble
+  Run (long slanted rails), Half Pipes (bowls with a gap at the bottom), Ski Jumps (rails
+  that curl up at the end), Pinball Alley (lanes, bumper triangles, feeders), Loop the Loop
+  (turning rings with two openings). They use `dust()` (thin loose pegs) so the rails stay
+  clear. Starting map is random over 45.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

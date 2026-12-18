@@ -348,8 +348,9 @@ final class PegBits {
 
     /** Builds a board into out (cleared first). h is the board's height in widths. */
     /** Maps drawn as one design from the top of a tall map to the bottom. */
-    static final String[] MEGA_NAMES = {"The Snake", "Double Helix", "The Cascade",
-            "Pillars", "Chain of Rings", "Lightning", "Fish Scales", "The Garden",
+    static final String[] MEGA_NAMES = {"Marble Run", "The Snake", "Half Pipes",
+            "Double Helix", "Ski Jumps", "The Cascade", "Pinball Alley", "Pillars",
+            "Loop the Loop", "Chain of Rings", "Lightning", "Fish Scales", "The Garden",
             "Honeycomb", "The Staircase"};
 
     /** True for the levels that get a whole-map design: every third one. */
@@ -443,30 +444,45 @@ final class PegBits {
     private static void megaPattern(int which, Builder bd) {
         switch (which) {
             case 0:
-                bd.snake();
+                bd.marbleRun();
                 break;
             case 1:
-                bd.helix();
+                bd.snake();
                 break;
             case 2:
-                bd.cascade();
+                bd.halfPipes();
                 break;
             case 3:
-                bd.pillars();
+                bd.helix();
                 break;
             case 4:
-                bd.ringChain();
+                bd.skiJumps();
                 break;
             case 5:
-                bd.lightning();
+                bd.cascade();
                 break;
             case 6:
-                bd.scales();
+                bd.pinballAlley();
                 break;
             case 7:
-                bd.garden();
+                bd.pillars();
                 break;
             case 8:
+                bd.loops();
+                break;
+            case 9:
+                bd.ringChain();
+                break;
+            case 10:
+                bd.lightning();
+                break;
+            case 11:
+                bd.scales();
+                break;
+            case 12:
+                bd.garden();
+                break;
+            case 13:
                 bd.honeycomb();
                 break;
             default:
@@ -1133,6 +1149,119 @@ final class PegBits {
         }
 
         /** A fat snake of pegs winding from wall to wall all the way down. */
+        // ---- Maps built to show the ball off: long rails to roll down, bowls to swing in,
+        // jumps to fly from, bumpers to be thrown about by. They keep the air round the
+        // rails fairly clear, so the ball's run isn't cut short.
+
+        /** Loose pegs, far thinner than sprinkle(), so the rails stay the stars. */
+        void dust(float thin) {
+            float gap = SPACING * thin, rowGap = gap * 0.866f;
+            int row = 0;
+            for (float y = top; y <= bottom + 1e-4f; y += rowGap, row++) {
+                float off = (row % 2) * gap / 2f;
+                for (float x = 0.09f + off; x <= 0.92f; x += gap) peg(x, y);
+            }
+        }
+
+        /** Long slanted rails, one side then the other: the ball rolls the whole way down. */
+        void marbleRun() {
+            int n = Math.max(5, Math.round(span / 0.3f));
+            for (int i = 0; i < n; i++) {
+                float y = top + 0.05f + (span - 0.22f) * i / (n - 1);
+                boolean left = i % 2 == 0;
+                row(left ? 0.1f : 0.9f, y, left ? 0.68f : 0.32f, y + 0.12f, newChain());
+                // A bumper past the end of each rail throws the ball back over the next.
+                bumper(left ? 0.84f : 0.16f, y + 0.2f);
+            }
+            dust(2.3f);
+        }
+
+        /** Wide bowls down the map. The ball swings in each, then drops through the bottom. */
+        void halfPipes() {
+            int n = Math.max(3, Math.round(span / 0.45f));
+            for (int i = 0; i < n; i++) {
+                float cy = top + 0.06f + (span - 0.4f) * i / Math.max(1, n - 1);
+                float cx = i % 2 == 0 ? 0.37f : 0.63f, r = 0.25f;
+                // The lower half of a circle with a ball-and-a-bit gap at the very bottom.
+                arc(cx, cy, r, 12, 82, newChain());
+                arc(cx, cy, r, 98, 168, newChain());
+                // A small one alongside, the other way up, to tip the ball back in.
+                float sx = i % 2 == 0 ? 0.8f : 0.2f;
+                arc(sx, cy + 0.2f, 0.09f, 200, 340, newChain());
+                bumper(sx, cy + 0.02f);
+            }
+            dust(2.3f);
+        }
+
+        /** Rails that run downhill and curl up at the end, so the ball takes off. */
+        void skiJumps() {
+            int n = Math.max(4, Math.round(span / 0.36f));
+            for (int i = 0; i < n; i++) {
+                final float y = top + 0.04f + (span - 0.3f) * i / (n - 1);
+                final boolean left = i % 2 == 0;
+                final float x0 = left ? 0.1f : 0.9f, dir = left ? 1 : -1;
+                // Down the slope, then a quarter circle that turns it up into the air.
+                row(x0, y, x0 + dir * 0.42f, y + 0.15f, newChain());
+                final float r = 0.085f, cx = x0 + dir * 0.42f + dir * r * 0.34f,
+                        cy = y + 0.15f - r * 0.94f;
+                Curve lip = new Curve() {
+                    public float x(float t) {
+                        double a = Math.toRadians(110 - 100 * t);
+                        return cx + dir * r * (float) Math.cos(a);
+                    }
+
+                    public float y(float t) {
+                        double a = Math.toRadians(110 - 100 * t);
+                        return cy + r * (float) Math.sin(a);
+                    }
+                };
+                string(lip, 0, 1, TIGHT, newChain());
+                // Something to land on, and something to be thrown back by.
+                bumper(left ? 0.82f : 0.18f, y + 0.07f);
+            }
+            dust(2.4f);
+        }
+
+        /** A pinball table: lanes at the top, bumpers in threes, slanted feeders on the sides. */
+        void pinballAlley() {
+            // Three lanes to drop through at the top.
+            for (float x : new float[]{0.32f, 0.44f, 0.56f, 0.68f}) {
+                row(x, top + 0.02f, x, top + 0.14f, newChain());
+            }
+            int n = Math.max(3, Math.round(span / 0.5f));
+            for (int i = 0; i < n; i++) {
+                float y = top + 0.3f + (span - 0.55f) * i / Math.max(1, n - 1);
+                // A triangle of bumpers, pointing up one time and down the next.
+                float tip = i % 2 == 0 ? -0.09f : 0.09f;
+                bumper(0.5f, y + tip);
+                bumper(0.34f, y - tip);
+                bumper(0.66f, y - tip);
+                // Feeders: short rails off each side that roll the ball back to the middle.
+                row(0.1f, y + 0.12f, 0.27f, y + 0.19f, newChain());
+                row(0.9f, y + 0.12f, 0.73f, y + 0.19f, newChain());
+                // And a little cup under the middle to catch it for a second.
+                arc(0.5f, y + 0.2f, 0.07f, 30, 150, newChain());
+            }
+            dust(2.2f);
+        }
+
+        /** Turning rings with a way in and a way out: the ball goes round inside them. */
+        void loops() {
+            int n = Math.max(3, Math.round(span / 0.5f));
+            for (int i = 0; i < n; i++) {
+                float cy = top + 0.24f + (span - 0.5f) * i / Math.max(1, n - 1);
+                float cx = i % 2 == 0 ? 0.36f : 0.64f, r = 0.2f;
+                spin = i % 2 == 0 ? 0.45f : -0.45f;
+                // Two openings, a third of the way round from each other.
+                arc(cx, cy, r, 300, 390, newChain());
+                arc(cx, cy, r, 60, 240, newChain());
+                spin = 0;
+                peg(cx, cy, newChain());
+                bumper(i % 2 == 0 ? 0.8f : 0.2f, cy);
+            }
+            dust(2.3f);
+        }
+
         void snake() {
             final float waves = Math.max(2, Math.round(span / 0.62f));
             Curve c = new Curve() {

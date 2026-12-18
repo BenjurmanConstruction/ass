@@ -53,6 +53,14 @@ public class PegsActivity extends Activity {
     private int precision;
     private boolean armed;
     private int nextPrecisionAt;
+    /** Ball colours to pick from: name, then light, middle and edge shades. */
+    private static final String[] BALL_NAMES = {"Cream", "Gold", "Orange", "Lime", "Pink"};
+    private static final int[][] BALL_COLORS = {
+            {0xFFFFFDF0, 0xFFFFEFB0, 0xFFD9B35A},
+            {0xFFFFF6C8, 0xFFFFCB3A, 0xFFB07A10},
+            {0xFFFFE6C4, 0xFFFF9A3D, 0xFFB3501F},
+            {0xFFF4FFD6, 0xFFA8E04A, 0xFF4F8A1E},
+            {0xFFFFE6EE, 0xFFFF7FA8, 0xFFB03A62}};
     /** Which map the game starts on: a different one every time. */
     private int mapShift;
     private Button aimBtn;
@@ -208,7 +216,7 @@ public class PegsActivity extends Activity {
         balls = BALLS;
         precision = 0;
         armed = false;
-        mapShift = new Random().nextInt(39);
+        mapShift = new Random().nextInt(45);
         nextPrecisionAt = PRECISION_EVERY;
         board.build(level);
         paint();
@@ -364,14 +372,36 @@ public class PegsActivity extends Activity {
                 .show();
     }
 
+    /** Lets the player choose the ball's colour. It's remembered. */
+    private void pickBall() {
+        int now = Math.max(0, Math.min(BALL_NAMES.length - 1, Prefs.getInt(this, "pegBall", 0)));
+        new AlertDialog.Builder(this)
+                .setTitle("Ball colour")
+                .setSingleChoiceItems(BALL_NAMES, now, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        Prefs.putInt(PegsActivity.this, "pegBall", which);
+                        board.ballColour(which);
+                        d.dismiss();
+                    }
+                })
+                .setNegativeButton("Close", null).show();
+    }
+
     private void showHow() {
         new AlertDialog.Builder(this)
                 .setTitle("How to play")
+                .setNeutralButton("Ball colour", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        pickBall();
+                    }
+                })
                 .setMessage("Drag on the board to swing the cannon, or use the arrows for "
                         + "fine aim. The dotted line shows the ball's path up to its "
                         + "first bounce and a little beyond. Press FIRE to shoot.\n\n"
-                        + "Every peg or brick the ball touches lights up and pops when "
-                        + "the shot ends. Clear all the RED ones to win the level.\n\n"
+                        + "Every peg or brick the ball touches lights up and pops a moment "
+                        + "later. Clear all the RED ones for the big bonus.\n\n"
                         + "Bricks join up into ramps: the ball rolls down them, lighting "
                         + "every brick it passes.\n\n"
                         + "• Yellow pegs: 10 points\n"
@@ -686,7 +716,9 @@ public class PegsActivity extends Activity {
 
         // ---------- backdrops ----------
 
-        private static final int THEMES = 8;
+        /** Dark scenes and bright ones take turns, map by map. */
+        private static final int[] THEME_ORDER = {8, 0, 9, 4, 10, 1, 11, 3, 8, 7, 9, 2, 10, 5,
+                11, 6};
 
         /**
          * Paints the scene for this level at half size (it is soft anyway, and that keeps it
@@ -694,14 +726,15 @@ public class PegsActivity extends Activity {
          * colours so the yellow pegs stand out and nothing glares at night.
          */
         private void makeBackdrop(int w, int h) {
-            int key = level * 100000 + w + 7;
+            int key = (level + mapShift) * 100000 + w + 7;
             if (w <= 0 || h <= 0 || (backdrop != null && backdropFor == key)) return;
             backdropFor = key;
             try {
                 int bw = Math.max(1, w / 2), bh = Math.max(1, h / 2);
                 Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(bm);
-                paintScene(c, (level - 1) % THEMES, bw, bh, new Random(level * 7919L));
+                paintScene(c, THEME_ORDER[(level - 1 + mapShift) % THEME_ORDER.length], bw, bh,
+                        new Random(level * 7919L));
                 if (backdrop != null) backdrop.recycle();
                 backdrop = bm;
                 backdropShade = new BitmapShader(bm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
@@ -777,11 +810,11 @@ public class PegsActivity extends Activity {
                     sky(c, p, w, h, new int[]{0xFF3A0A1E, 0xFF8A1A2A, 0xFFE0502A, 0xFFFFA83A},
                             new float[]{0f, 0.45f, 0.8f, 1f});
                     glow(c, p, w * 0.5f, h * 1.02f, w * 1.0f, 0xEEFFD06A);
-                    for (int i = 0; i < 130; i++) {
-                        float y = h * (float) Math.pow(r.nextFloat(), 0.6);
-                        p.setColor(r.nextInt(4) == 0 ? 0xFFFFF0B0 : 0xFFFFB03A);
-                        p.setAlpha((int) (70 + 185 * y / h * r.nextFloat()));
-                        c.drawCircle(r.nextFloat() * w, y, w * (0.003f + 0.008f * r.nextFloat()), p);
+                    // Soft drifts of heat, big and blurred: nothing small and round that
+                    // could be taken for a peg.
+                    for (int i = 0; i < 9; i++) {
+                        glow(c, p, r.nextFloat() * w, h * (0.35f + 0.65f * r.nextFloat()),
+                                w * (0.22f + 0.2f * r.nextFloat()), 0x33FFB03A);
                     }
                     p.setAlpha(255);
                     break;
@@ -804,16 +837,6 @@ public class PegsActivity extends Activity {
                         float tw = w * (0.025f + 0.04f * r.nextFloat());
                         p.setColor(i % 2 == 0 ? 0xFF14422A : 0xFF1E5A34);
                         c.drawRect(x, 0, x + tw, h, p);
-                    }
-                    for (int i = 0; i < 60; i++) {
-                        p.setColor(r.nextInt(3) == 0 ? 0xCCFFD24A : r.nextBoolean() ? 0xCC6FD04A
-                                : 0xCCB8E04A);
-                        float x = r.nextFloat() * w, y = r.nextFloat() * h, s = w * 0.014f;
-                        c.save();
-                        c.rotate(r.nextFloat() * 180, x, y);
-                        rect.set(x - s, y - s * 0.5f, x + s, y + s * 0.5f);
-                        c.drawOval(rect, p);
-                        c.restore();
                     }
                     break;
                 case 4: // Dunes: rose sky over golden sand.
@@ -858,11 +881,53 @@ public class PegsActivity extends Activity {
                     sky(c, p, w, h, new int[]{0xFF4A1238, 0xFF7A1F4A, 0xFF3A0E2E},
                             new float[]{0f, 0.5f, 1f});
                     int[] lights = {0xFF6A8A, 0xFFC04D, 0xFF8A3C, 0xFFE2A0, 0x8AE06A, 0xFF4A6A};
-                    for (int i = 0; i < 46; i++) {
-                        float rad = w * (0.05f + 0.11f * r.nextFloat());
-                        int a = 70 + r.nextInt(90);
+                    // Few, wide and faint, so they read as light and not as things to hit.
+                    for (int i = 0; i < 12; i++) {
+                        float rad = w * (0.22f + 0.22f * r.nextFloat());
+                        int a = 40 + r.nextInt(40);
                         glow(c, p, r.nextFloat() * w, r.nextFloat() * h, rad,
                                 (a << 24) | lights[r.nextInt(lights.length)]);
+                    }
+                    break;
+                case 8: // Night ridge: dark plum hills under a dim moon glow.
+                    sky(c, p, w, h, new int[]{0xFF120812, 0xFF1E0E1E, 0xFF2A1420},
+                            new float[]{0f, 0.6f, 1f});
+                    glow(c, p, w * 0.72f, h * 0.2f, w * 0.5f, 0x44FFD9A0);
+                    ridge(c, p, r, w, h, h * 0.7f, h * 0.04f, 0xFF24101E, false);
+                    ridge(c, p, r, w, h, h * 0.82f, h * 0.035f, 0xFF190A16, false);
+                    ridge(c, p, r, w, h, h * 0.92f, h * 0.03f, 0xFF0E060C, false);
+                    break;
+                case 9: // Cave: near-black rock with faint amber light from above.
+                    sky(c, p, w, h, new int[]{0xFF1A120C, 0xFF120C08, 0xFF0A0705},
+                            new float[]{0f, 0.5f, 1f});
+                    for (int i = 0; i < 3; i++) {
+                        Path ray = new Path();
+                        float x = w * (0.15f + 0.3f * i + 0.1f * r.nextFloat());
+                        ray.moveTo(x, 0);
+                        ray.lineTo(x + w * 0.1f, 0);
+                        ray.lineTo(x + w * 0.34f, h);
+                        ray.lineTo(x + w * 0.1f, h);
+                        ray.close();
+                        p.setColor(0x16FFC870);
+                        c.drawPath(ray, p);
+                    }
+                    ridge(c, p, r, w, h, h * 0.9f, h * 0.04f, 0xFF070504, false);
+                    break;
+                case 10: // Coals: charcoal with a low red glow along the floor.
+                    sky(c, p, w, h, new int[]{0xFF0E0C0C, 0xFF171010, 0xFF2A0E0A},
+                            new float[]{0f, 0.65f, 1f});
+                    glow(c, p, w * 0.5f, h * 1.05f, w * 1.1f, 0x77FF5A1F);
+                    glow(c, p, w * 0.2f, h * 1.0f, w * 0.5f, 0x33FFA03A);
+                    break;
+                case 11: // Night woods: dark trunks against a deep green dusk.
+                    sky(c, p, w, h, new int[]{0xFF0C1A12, 0xFF10261A, 0xFF08120C},
+                            new float[]{0f, 0.5f, 1f});
+                    glow(c, p, w * 0.5f, h * 0.45f, w * 0.8f, 0x2288C96A);
+                    for (int i = 0; i < 7; i++) {
+                        float x = w * (i + r.nextFloat() * 0.6f) / 7f;
+                        float tw = w * (0.03f + 0.04f * r.nextFloat());
+                        p.setColor(i % 2 == 0 ? 0xFF07100A : 0xFF0A170F);
+                        c.drawRect(x, 0, x + tw, h, p);
                     }
                     break;
                 default: // A striped sun over a glowing floor.
@@ -899,7 +964,7 @@ public class PegsActivity extends Activity {
             // A light veil, just enough for the pegs to read; each peg also has a dark rim.
             p.setShader(null);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0x38000000);
+            p.setColor(theme >= 8 ? 0x14000000 : 0x52000000);
             c.drawRect(0, 0, w, h, p);
         }
 
@@ -1394,7 +1459,7 @@ public class PegsActivity extends Activity {
                 // A warm streak behind the ball, thinner and fainter toward its tail.
                 for (int i = b.trailN - 1; i >= 1; i--) {
                     float k = 1 - i / (float) b.trailN;
-                    paint.setColor(0xFFFFF6DC);
+                    paint.setColor(ballTone);
                     paint.setAlpha((int) (170 * k));
                     cv.drawCircle(b.trail[i * 2] * w, b.trail[i * 2 + 1] * w,
                             BALL_R * w * (0.35f + 0.6f * k), paint);
@@ -1404,6 +1469,7 @@ public class PegsActivity extends Activity {
                 // stands off bright pegs, then the ball itself.
                 paint.setXfermode(addMode);
                 paint.setShader(glowShade);
+                paint.setColorFilter(ballTint);
                 paint.setAlpha(150);
                 cv.save();
                 cv.translate(b.x * w, b.y * w);
@@ -1411,6 +1477,7 @@ public class PegsActivity extends Activity {
                 cv.drawCircle(0, 0, 1f, paint);
                 cv.restore();
                 paint.setAlpha(255);
+                paint.setColorFilter(null);
                 paint.setShader(null);
                 paint.setXfermode(null);
                 paint.setColor(0xFF1A1208);
@@ -1513,10 +1580,23 @@ public class PegsActivity extends Activity {
                     Shader.TileMode.CLAMP);
             steelShade = new LinearGradient(0, -t, 0, t, new int[]{0xFFF3E9DA, 0xFFB9AC9A,
                     0xFF6E6457}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
-            float br = BALL_R * w;
+            ballColour(Prefs.getInt(getContext(), "pegBall", 0));
+        }
+
+        private int ballTone = 0xFFFFEFB0;
+        private android.graphics.ColorFilter ballTint;
+
+        /** Shades the ball in one of the BALL_COLORS. */
+        void ballColour(int which) {
+            int[] c = BALL_COLORS[Math.max(0, Math.min(BALL_COLORS.length - 1, which))];
+            float br = BALL_R * Math.max(1, getWidth());
             ballShade = new RadialGradient(-br * 0.35f, -br * 0.4f, br * 1.5f,
-                    new int[]{0xFFFFFFFF, 0xFFFDFBF4, 0xFFC9C2B4},
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+                    new int[]{0xFFFFFFFF, c[0], c[1], c[2]},
+                    new float[]{0f, 0.2f, 0.6f, 1f}, Shader.TileMode.CLAMP);
+            ballTone = c[1];
+            ballTint = new android.graphics.PorterDuffColorFilter(c[0],
+                    android.graphics.PorterDuff.Mode.MULTIPLY);
+            invalidate();
         }
 
         /** The free-ball bucket: brushed brass with a glowing mouth and a bright rim. */
@@ -1554,7 +1634,32 @@ public class PegsActivity extends Activity {
             path.offset(-bx, 0);
             paint.setShader(bucketShade);
             cv.drawPath(path, paint);
+            // The lips: the bucket's own sides flaring up and out, in the same brass, each
+            // running exactly where its ramp is.
+            float wing = 0.062f * w, rise = 0.036f * w, thick = 0.02f * w;
+            for (int side = -1; side <= 1; side += 2) {
+                path.reset();
+                path.moveTo(side * half * 0.9f, top + thick * 1.6f);
+                path.lineTo(side * half * 0.98f, top - 0.006f * w);
+                path.lineTo(side * (half + wing), top - rise - 0.006f * w);
+                path.quadTo(side * (half + wing + 0.008f * w), top - rise + 0.002f * w,
+                        side * (half + wing - 0.002f * w), top - rise + thick * 0.75f);
+                path.lineTo(side * half * 1.0f, top + thick * 1.6f);
+                path.close();
+                cv.drawPath(path, paint);
+            }
             paint.setShader(null);
+            // A bright edge along the top of each lip, joined to the rim.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(0.007f * w);
+            paint.setColor(0xFFFFF1C2);
+            for (int side = -1; side <= 1; side += 2) {
+                cv.drawLine(side * half * 0.99f, top - 0.004f * w, side * (half + wing),
+                        top - rise - 0.004f * w, paint);
+            }
+            paint.setStrokeCap(Paint.Cap.BUTT);
+            paint.setStyle(Paint.Style.FILL);
             // Two dark bands round the body, like hoops.
             paint.setColor(0x553A1D08);
             rect.set(-half * 0.93f, top + 0.028f * w, half * 0.93f, top + 0.036f * w);
@@ -1641,6 +1746,8 @@ public class PegsActivity extends Activity {
                 drawBumper(cv, p, w);
                 return;
             }
+            // The bucket's ramps are drawn as part of the bucket, not as loose pieces.
+            if (p == ramp[0] || p == ramp[1]) return;
             if (p.brick) {
                 float x1 = p.x * w;
                 float y1 = p.y * w;

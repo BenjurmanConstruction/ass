@@ -12,14 +12,21 @@ import java.util.Random;
 public class PegStats {
     static final int[] BIG = {85, 100, 115, 130};
 
+    static int FROM = 1, TO = 30, STEP = 1;
+
     public static void main(String[] a) {
+        if (a.length == 3) {
+            FROM = Integer.parseInt(a[0]);
+            TO = Integer.parseInt(a[1]);
+            STEP = Integer.parseInt(a[2]);
+        }
         float h = 3.0f;
         double side = 0, time = 0, pegsLit = 0, reds = 0, shots = 0, exitSide = 0, secs = 0;
         double redsAtStart = 0, redsLeft = 0;
         int games = 0, cleared = 0, stuckRules = 0, never = 0, pingPong = 0;
         int[] cols = new int[10];
         int[] big = new int[4];
-        for (int lvl = 1; lvl <= 30; lvl++) {
+        for (int lvl = FROM; lvl <= TO; lvl += STEP) {
             for (int g = 0; g < 6; g++) {
                 List<PegBits.Peg> pegs = new ArrayList<>();
                 PegBits.build(lvl, h, new Random(7 + g), pegs);

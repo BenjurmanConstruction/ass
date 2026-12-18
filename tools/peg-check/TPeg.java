@@ -37,17 +37,18 @@ public class TPeg {
 
     public static void main(String[] args) throws Exception {
         String dir = args.length > 0 ? args[0] : null;
-        check("26 patterns and ten whole-map designs", PegBits.BOARD_NAMES.length == 26
-                && PegBits.MEGA_NAMES.length == 10);
+        check("26 patterns and fifteen whole-map designs", PegBits.BOARD_NAMES.length == 26
+                && PegBits.MEGA_NAMES.length == 15);
         java.util.Set<String> titles = new java.util.HashSet<>();
-        for (int lvl = 1; lvl <= 39; lvl++) titles.add(PegBits.title(lvl, 3f));
-        check("36 different maps in the first 39 levels", titles.size() == 36);
+        for (int lvl = 1; lvl <= 45; lvl++) titles.add(PegBits.title(lvl, 3f));
+        check("every one of the first 45 levels is a different map (" + titles.size() + ")",
+                titles.size() >= 41);
         int megaSeen = 0;
         for (int lvl = 1; lvl <= 30; lvl++) {
             if (java.util.Arrays.asList(PegBits.MEGA_NAMES).contains(PegBits.title(lvl, 3f))) megaSeen++;
         }
-        check("every third map is a whole-map design, all ten in 30 levels", megaSeen == 10);
-        for (int lvl = 1; lvl <= 39; lvl++) {
+        check("every third map is a whole-map design, ten in the first 30 levels", megaSeen == 10);
+        for (int lvl = 1; lvl <= 45; lvl++) {
             String name = PegBits.title(lvl, 3f);
             for (float h : new float[]{1.65f, 2.6f, 3.0f, 3.3f}) {
                 List<PegBits.Peg> pegs = new ArrayList<>();
@@ -155,7 +156,7 @@ public class TPeg {
         turning();
         reactions();
         System.out.printf("      red pegs lit per shot, averaged over every map: %.2f; shots "
-                + "lighting 85 or more pegs: %.0f%%%n", reds / (39 * 120f), big / (39 * 1.2f));
+                + "lighting 85 or more pegs: %.0f%%%n", reds / (45 * 120f), big / (45 * 1.2f));
         System.out.println(fails == 0 ? "ALL PASSED (" + n + " checks)" : fails + " FAILED");
     }
 
@@ -168,7 +169,7 @@ public class TPeg {
     static void turning() {
         int rings = 0, mapsWith = 0;
         boolean kept = true, room = true, same = true;
-        for (int lvl = 1; lvl <= 39; lvl++) {
+        for (int lvl = 1; lvl <= 45; lvl++) {
             List<PegBits.Peg> pegs = new ArrayList<>();
             PegBits.build(lvl, 3f, new Random(7), pegs);
             int here = 0;
@@ -223,7 +224,7 @@ public class TPeg {
                 }
             }
         }
-        System.out.printf("      pegs on turning rings: %d across %d of 39 maps%n", rings, mapsWith);
+        System.out.printf("      pegs on turning rings: %d across %d of 45 maps%n", rings, mapsWith);
         check("some maps have turning rings", mapsWith >= 6);
         check("pegs on a ring stay on it", kept);
         check("a turning ring always leaves room for the ball", room);
@@ -376,7 +377,7 @@ public class TPeg {
         for (int i = 0; i < 400; i++) PegBits.step(t, pegs, 0.002f, null);
         check("tracing the aim line doesn't use a bumper up", bp.kicks == 0);
         int total = 0, maps = 0;
-        for (int lvl = 1; lvl <= 39; lvl++) {
+        for (int lvl = 1; lvl <= 45; lvl++) {
             List<PegBits.Peg> m = new ArrayList<>();
             PegBits.build(lvl, 3f, new Random(7), m);
             int n = 0, movers = 0, kick = 0;

@@ -10,12 +10,15 @@ import java.util.Random;
  * reds a shot lights, and how often a map is cleared. For comparing physics changes.
  */
 public class PegStats {
+    static final int[] BIG = {85, 100, 115, 130};
+
     public static void main(String[] a) {
         float h = 3.0f;
         double side = 0, time = 0, pegsLit = 0, reds = 0, shots = 0, exitSide = 0, secs = 0;
         double redsAtStart = 0, redsLeft = 0;
         int games = 0, cleared = 0, stuckRules = 0, never = 0;
         int[] cols = new int[10];
+        int[] big = new int[4];
         for (int lvl = 1; lvl <= 30; lvl++) {
             for (int g = 0; g < 6; g++) {
                 List<PegBits.Peg> pegs = new ArrayList<>();
@@ -67,6 +70,7 @@ public class PegStats {
                     if (!out) never++;
                     if (b.x < 0.15f || b.x > 0.85f) exitSide++;
                     pegsLit += hits[0];
+                    for (int k = 0; k < 4; k++) if (hits[0] >= BIG[k]) big[k]++;
                     reds += hits[1];
                     shots++;
                     PegBits.clear(pegs);
@@ -85,6 +89,8 @@ public class PegStats {
         for (int c : cols) sb.append(String.format("%.0f ", 100.0 * c / time));
         System.out.println(sb);
         System.out.printf("pegs a shot %.1f, reds a shot %.2f, seconds a shot %.1f%n", pegsLit / shots, reds / shots, secs / shots);
+        System.out.printf("shots lighting 85 / 100 / 115 / 130 pegs or more: %.0f%% %.0f%% %.0f%% %.0f%%%n",
+                100 * big[0] / shots, 100 * big[1] / shots, 100 * big[2] / shots, 100 * big[3] / shots);
         System.out.printf("reds at start %.1f, left after 3 balls %.1f, maps cleared %d of %d%n", redsAtStart / games, redsLeft / games, cleared, games);
     }
 }

@@ -53,6 +53,8 @@ public class PegsActivity extends Activity {
     private int precision;
     private boolean armed;
     private int nextPrecisionAt;
+    /** Which map the game starts on: a different one every time. */
+    private int mapShift;
     private Button aimBtn;
     /** A Precision Aim shot is earned every this many points. */
     private static final int PRECISION_EVERY = 30000;
@@ -206,6 +208,7 @@ public class PegsActivity extends Activity {
         balls = BALLS;
         precision = 0;
         armed = false;
+        mapShift = new Random().nextInt(39);
         nextPrecisionAt = PRECISION_EVERY;
         board.build(level);
         paint();
@@ -555,7 +558,7 @@ public class PegsActivity extends Activity {
 
         /** What this level's map is called. */
         String title(int lvl) {
-            return PegBits.title(lvl, worldUnits());
+            return PegBits.title(lvl + mapShift, worldUnits());
         }
 
         /** The whole map's height in board widths. */
@@ -867,6 +870,98 @@ public class PegsActivity extends Activity {
             c.drawRect(0, 0, w, h, p);
         }
 
+        private final PegBits.Peg[] ramp = new PegBits.Peg[2];
+        /** Game time waiting to be played out in whole steps. */
+        private float owed;
+
+        /**
+         * Puts the two ramps where the bucket is now: each slopes down into the mouth, so a
+         * ball that lands just wide rolls in. They're put away while the bonus slots are up.
+         */
+        private void placeRamps() {
+            if (ramp[0] == null) return;
+            float h = worldUnits(), bx = bucketX(), y = fever ? h + 1f : h - 0.082f;
+            for (int i = 0; i < 2; i++) {
+                float side = i == 0 ? -1 : 1;
+                ramp[i].x = bx + side * (BUCKET_HALF + 0.004f);
+                ramp[i].y = y;
+                ramp[i].x2 = bx + side * (BUCKET_HALF + 0.062f);
+                ramp[i].y2 = y - 0.034f;
+            }
+        }
+
+        /**
+         * Draws where a shot fired now would go, stepped exactly as the game steps it.
+         * Precision Aim shows the first four bounces; the ordinary line stops just after
+         * the first.
+         */
+        private void drawAim(Canvas cv, float w, boolean precise) {
+            PegBits.Ball t = new PegBits.Ball();
+            t.x = 0.5f + (float) Math.sin(angle) * 0.05f;
+            t.y = CANNON_Y + (float) Math.cos(angle) * 0.05f;
+            t.vx = (float) Math.sin(angle) * SPEED;
+            t.vy = (float) Math.cos(angle) * SPEED;
+            float clock = mapClock, phase = bucketPhase, end = worldUnits();
+            final float phaseWas = bucketPhase;
+            int bounces = 0, after = -1, most = precise ? 3500 : 1040;
+            boolean touching = false;
+            float lx = t.x, ly = t.y;
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            for (int i = 0; i < most; i++) {
+                // The same order as a real step: clock on, things move, then the ball.
+                clock += PegBits.STEP;
+                phase += PegBits.STEP * 0.75f;
+                bucketPhase = phase;
+                PegBits.animate(pegs, clock);
+                placeRamps();
+                boolean hit = PegBits.step(t, pegs, PegBits.STEP, quiet);
+                if (hit && !touching) {
+                    bounces++;
+                    if (precise) {
+                        paint.setColor(0xFFFFFFFF);
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(0.004f * w);
+                        cv.drawCircle(t.x * w, t.y * w, 0.016f * w, paint);
+                        paint.setStyle(Paint.Style.FILL);
+                    }
+                }
+                touching = hit;
+                if (hit && after < 0) after = 0;
+                if (!precise && after >= 0 && ++after > 110) break;
+                if (precise && bounces > 4) break;
+                if (t.y > end) break;
+                if (precise) {
+                    // A solid line, a little fainter after each bounce.
+                    if (i % 5 == 4) {
+                        paint.setColor(0xFFFFFFFF);
+                        paint.setAlpha(Math.max(110, 255 - bounces * 35));
+                        paint.setStrokeWidth(0.006f * w);
+                        cv.drawLine(lx * w, ly * w, t.x * w, t.y * w, paint);
+                        lx = t.x;
+                        ly = t.y;
+                    }
+                } else if (i % 12 == 0) {
+                    paint.setColor(0xDDFFE9B0);
+                    paint.setAlpha(after > 0 ? 110 : 220);
+                    cv.drawCircle(t.x * w, t.y * w, (after > 0 ? 0.005f : 0.007f) * w, paint);
+                }
+            }
+            paint.setStrokeCap(Paint.Cap.BUTT);
+            paint.setAlpha(255);
+            // Put everything back exactly as it was.
+            bucketPhase = phaseWas;
+            PegBits.animate(pegs, mapClock);
+            placeRamps();
+            PegBits.rearm(pegs);
+        }
+
+        /** Listens to nothing: lets the aim line use bumpers the way a real shot would. */
+        private final PegBits.Hits quiet = new PegBits.Hits() {
+            @Override
+            public void hit(PegBits.Peg p) {
+            }
+        };
+
         private float bucketX() {
             return 0.5f + 0.37f * (float) Math.sin(bucketPhase);
         }
@@ -889,8 +984,16 @@ public class PegsActivity extends Activity {
             flying.clear();
             shooting = false;
             fever = false;
-            PegBits.build(lvl, worldUnits(), rnd, pegs);
+            PegBits.build(lvl, lvl + mapShift, worldUnits(), rnd, pegs);
+            // A small ramp either side of the bucket, riding along with it.
+            for (int i = 0; i < 2; i++) {
+                ramp[i] = new PegBits.Peg();
+                ramp[i].brick = true;
+                ramp[i].fixed = true;
+                pegs.add(ramp[i]);
+            }
             mapClock = 0;
+            placeRamps();
             camY = 0;
             lookAt = 0;
             goldAtStart = Math.max(1, goldLeft());
@@ -953,6 +1056,7 @@ public class PegsActivity extends Activity {
             lastNewHit = 0;
             lastStep = SystemClock.uptimeMillis();
             shotStart = lastStep;
+            owed = 0;
             Sfx.play(getContext(), Sfx.CHIPS);
             PegsActivity.this.paint();
             invalidate();
@@ -1027,6 +1131,7 @@ public class PegsActivity extends Activity {
             shotClock += dt;
             mapClock += dt;
             PegBits.animate(pegs, mapClock);
+            placeRamps();
             // A ball that rolls or rocks about without lighting anything new for a while
             // (say in the bottom of a bowl) pops what it lit, so it can drop on through.
             if (shotClock - lastNewHit > PegBits.NOTHING_NEW_SECONDS) {
@@ -1081,13 +1186,21 @@ public class PegsActivity extends Activity {
                 // The last gold peg plays out in slow motion.
                 if (fever) dt *= 0.4f;
                 lastStep = now;
-                // Several small steps a frame, so a fast ball can't pass through a peg.
-                for (int i = 0; i < 6 && shooting; i++) advance(dt / 6f);
-            } else {
+                // Always the same small step, however long the frame took: that's what
+                // lets the aim line predict a shot exactly.
+                owed += dt;
+                for (int i = 0; i < 40 && owed >= PegBits.STEP && shooting; i++) {
+                    advance(PegBits.STEP);
+                    owed -= PegBits.STEP;
+                }
+                if (owed > 0.05f) owed = 0;
+            } else if (!(armed && precision > 0)) {
                 bucketPhase += 0.012f;
                 mapClock += 0.016f;
                 PegBits.animate(pegs, mapClock);
+                placeRamps();
             }
+            // (With Precision Aim armed everything holds still, so the line stays true.)
 
             float frame = lastFrame == 0 ? 0 : Math.min(0.05f, (now - lastFrame) / 1000f);
             lastFrame = now;
@@ -1137,30 +1250,7 @@ public class PegsActivity extends Activity {
 
             // The aim line: the path up to the first bounce and a little after.
             boolean precise = armed && precision > 0;
-            if (!shooting && (balls > 0 || precise)) {
-                PegBits.Ball t = new PegBits.Ball();
-                t.x = 0.5f + (float) Math.sin(angle) * 0.05f;
-                t.y = CANNON_Y + (float) Math.cos(angle) * 0.05f;
-                t.vx = (float) Math.sin(angle) * SPEED;
-                t.vy = (float) Math.cos(angle) * SPEED;
-                int afterBounce = -1;
-                paint.setColor(precise ? 0xFFFFFFFF : 0xDDFFE9B0);
-                // Precision Aim follows the ball through its bounces for about four seconds.
-                int most = precise ? 1000 : 520;
-                for (int i = 0; i < most; i++) {
-                    boolean hit = step(t, 0.004f, false);
-                    if (hit && afterBounce < 0) afterBounce = 0;
-                    if (!precise && afterBounce >= 0 && ++afterBounce > 55) break;
-                    if (t.y > hu) break;
-                    if (i % (precise ? 4 : 6) == 0) {
-                        paint.setAlpha(precise ? Math.max(90, 255 - i / 5)
-                                : afterBounce > 0 ? 110 : 220);
-                        cv.drawCircle(t.x * w, t.y * w, (precise ? 0.0065f
-                                : afterBounce > 0 ? 0.005f : 0.007f) * w, paint);
-                    }
-                }
-                paint.setAlpha(255);
-            }
+            if (!shooting && (balls > 0 || precise)) drawAim(cv, w, precise);
 
             makeShading(w);
             float seeTop = camY - 0.08f, seeBottom = camY + viewUnits + 0.08f;
@@ -1530,6 +1620,14 @@ public class PegsActivity extends Activity {
                 float r = PEG_R * w;
                 // A peg swells for a moment when the ball hits it.
                 float swell = p.pop > 0 ? 1 + 0.55f * (p.pop / 0.2f) : 1;
+                if (p.pop <= 0 && !p.hit) {
+                    // A ripple runs down the map every few seconds: each peg swells a
+                    // touch as it passes, reds a little more.
+                    float wave = (float) Math.sin(mapClock * 2.2f - p.y * 5f + p.x * 1.5f);
+                    if (wave > 0.86f) {
+                        swell = 1 + (p.kind == 1 ? 1.6f : 1f) * (wave - 0.86f);
+                    }
+                }
                 paint.setShader(null);
                 if (p.hit) {
                     // Lit: a wide coloured glow that pulses, with a white-hot heart. The

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v79**.
+- Latest release: **v80**.
 
 ## Standing rules
 
@@ -998,6 +998,33 @@ Engine (`PegBits`, checks in `tools/peg-check/TPeg`, numbers from `tools/peg-che
 - **Looks**: additive glow + turning rays on lit pegs, shockwave rings, streak sparks, a red
   flash, "N PEGS!" call-outs, brass bucket with glowing mouth. Canvas work, **not seen on a
   device**; if it stutters, the additive glow per lit peg is the first thing to cut.
+
+## v80: Peg Pop: exact Precision Aim, slower fall, turning shapes, bucket ramps, random start
+
+Asked for: Precision Aim accurate for 3 or 4 bounces (it was "squiggle lines" off the real
+path); ball still sinks too fast; more animations, patterns included; pegs as a weak bumper;
+a tiny ramp each side of the bucket; start on a random map each time.
+
+- **Exact aim**: the game now runs on one fixed step (`PegBits.STEP` = 0.002 s, accumulator
+  `owed` in `onDraw`) instead of frame-sized steps, and `drawAim` steps the very same way
+  (clock, bucket, movers, ramps, bumpers via a no-op `Hits`, then `rearm`). TPeg checks the
+  same shot stepped twice ends in the same place to the last digit. While Precision Aim is
+  armed everything on the map holds still, so the line stays true; it draws a solid line
+  through four bounces with a ring at each. **Any change to the order of work in `advance`
+  must be mirrored in `drawAim`** or the line goes wrong again.
+- **Fall**: `GRAVITY` 1.2 to 1.0. Pegs: `PEG_KICK` 0.34 plus `PEG_LIFT` 0.03 (a small pop
+  up on square hits). 0.4 / 0.06 was tried and was too much (73% of test shots lit 85+).
+- **Turning shapes**: `Peg.ox/oy/orad/oang/ospeed`; `Builder.spin` turns arcs (ring chain,
+  bullseye inner rings, shape parade circle) and every `polygon()` tries `spinSince`. A shape
+  only turns if the whole band it sweeps is clear (`SPINS` holds the tracks; `peg()` and
+  `bumper()` refuse to build on one). 17 of the first 39 maps have something turning.
+  A ripple also runs down the pegs every few seconds (drawing only).
+- **Bucket ramps**: two fixed bricks in the peg list (`ramp[]`, `placeRamps()`), put away
+  during the bonus slots. `BoardView.build` adds them after `PegBits.build`.
+- **Random start**: `mapShift` (0 to 38) picked in `newGame`; `PegBits.build(lvl, map, ...)`
+  takes the layout from `map` and the red count from `lvl`.
+- Test games (unaimed): 64 pegs a shot, 32 s a shot (was 26: slower fall), 21% of shots
+  light 85+, no map cleared in 180 games.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

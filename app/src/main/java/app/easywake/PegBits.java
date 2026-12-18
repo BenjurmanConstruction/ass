@@ -22,11 +22,15 @@ final class PegBits {
     static final float BRICK_R = 0.0155f * SIZE;
     static final float BALL_R = 0.0155f * SIZE;
     /** Pull on the ball, in board widths per second squared. Lower is floatier. */
-    static final float GRAVITY = 1.2f;
+    static final float GRAVITY = 1.0f;
+    /** The one step size the game and the aim line both use, so the line can be exact. */
+    static final float STEP = 0.002f;
     /** How much of its speed the ball keeps when it bounces off a peg, and off a brick. */
     static final float PEG_BOUNCE = 0.86f, BRICK_BOUNCE = 0.78f;
     /** The least speed a wall sends the ball back in with, and a peg sends it off with. */
-    static final float WALL_KICK = 0.35f, PEG_KICK = 0.3f;
+    static final float WALL_KICK = 0.35f, PEG_KICK = 0.34f;
+    /** Every square hit on a round peg also pops the ball up a touch: a weak bumper. */
+    static final float PEG_LIFT = 0.03f;
     /** A ball meeting a rail of pegs with less than this share of its speed going into the
      * rail rolls along it instead of bouncing. */
     static final float ROLL_ANGLE = 0.45f;
@@ -76,6 +80,8 @@ final class PegBits {
         /** A moving target: slides side to side around homeX by reach, at this speed. */
         float homeX, reach, speed, phase;
         boolean mover;
+        /** A peg on a turning ring: circles (ox, oy) at orad, from oang, at ospeed rad/s. */
+        float ox, oy, orad, oang, ospeed;
         /** A bumper: a big round post that fires the ball up and away. Part of the table. */
         boolean bumper;
         /** How many times it has fired this shot (it goes soft after BUMPER_SHOTS). */
@@ -222,6 +228,7 @@ final class PegBits {
                         b.vx *= PEG_KICK / after;
                         b.vy *= PEG_KICK / after;
                     }
+                    if (!onRail) b.vy -= PEG_LIFT;
                 }
                 if (p.brick) {
                     // Friction along the ramp, more while rolling than when bouncing, so
@@ -256,7 +263,13 @@ final class PegBits {
     static void animate(List<Peg> pegs, float t) {
         for (int i = 0; i < pegs.size(); i++) {
             Peg p = pegs.get(i);
-            if (p.reach > 0) p.x = p.homeX + p.reach * (float) Math.sin(p.phase + p.speed * t);
+            if (p.reach > 0) {
+                p.x = p.homeX + p.reach * (float) Math.sin(p.phase + p.speed * t);
+            } else if (p.orad > 0) {
+                double a = p.oang + p.ospeed * t;
+                p.x = p.ox + p.orad * (float) Math.cos(a);
+                p.y = p.oy + p.orad * (float) Math.sin(a);
+            }
         }
     }
 
@@ -269,6 +282,7 @@ final class PegBits {
         for (int i = 0; i < pegs.size(); i++) {
             Peg p = pegs.get(i);
             if (p.brick || p.chain <= 0 || p.reach > 0) continue;
+            // (Pegs on a turning ring keep their spacing, so they can be railed too.)
             Peg best = null;
             float bestD = near;
             for (int j = 0; j < pegs.size(); j++) {
@@ -318,6 +332,20 @@ final class PegBits {
      * kinds get studs down the walls.
      */
     static void build(int lvl, float h, Random rnd, List<Peg> out) {
+        build(lvl, lvl, h, rnd, out);
+    }
+
+    /** Circles kept clear for turning rings while a map is being laid out: {cx, cy, r}. */
+    private static final List<float[]> SPINS = new ArrayList<>();
+
+    /**
+     * map picks the layout, lvl how hard it is (how many reds), so a game can start on any
+     * map and still begin easy.
+     */
+    static void build(int lvl, int map, float h, Random rnd, List<Peg> out) {
+        int hard = lvl;
+        lvl = map;
+        SPINS.clear();
         out.clear();
         float top = 0.24f, bottom = h - 0.2f;
         // The kickers go on the walls first, so every pattern is laid out round them.
@@ -340,7 +368,7 @@ final class PegBits {
         }
         walls.studs();
         rails(out);
-        colour(lvl, rnd, out);
+        colour(hard, rnd, out);
     }
 
     /**
@@ -585,8 +613,21 @@ final class PegBits {
          * is what lets shapes be drawn in pegs; against everything else there is either a
          * clear gap the ball fits through, or no peg.
          */
+        /** Radians a second the next arcs turn at (0: they stay put). */
+        float spin;
+
+        /** True if (x, y) is on the track of a turning ring, give or take reach. */
+        boolean onTrack(float x, float y, float reach) {
+            for (float[] c : SPINS) {
+                if (Math.abs((float) Math.hypot(x - c[0], y - c[1]) - c[2]) < reach) return true;
+            }
+            return false;
+        }
+
         boolean peg(float x, float y, int chain) {
             if (x < 0.05f || x > 0.95f || y < top - 0.02f || y > bottom + 0.02f) return false;
+            // Nothing that stands still may sit where a turning ring will sweep.
+            if (spin == 0 && onTrack(x, y, 2 * PEG_R + BALL_R * 2 * 1.1f)) return false;
             for (Peg p : out) {
                 float room = clearance(p, x, y) - PEG_R;
                 float need = p.brick ? BALL_R * 2.3f : BALL_R * 2 * 1.1f;
@@ -629,6 +670,60 @@ final class PegBits {
 
         /** Part of a circle (angles in degrees, 0 pointing right, 90 down), in tight pegs. */
         void arc(final float cx, final float cy, final float r, float a0, float a1, int chain) {
+            int first = out.size();
+            if (spin != 0) {
+                // Only turn a ring whose whole circle is clear of everything already down
+                // (kickers included) and of the walls.
+                boolean clear = cx - r > 0.1f && cx + r < 0.9f && cy - r > top - 0.02f
+                        && cy + r < bottom + 0.02f;
+                for (int i = 0; clear && i < 72; i++) {
+                    double a = i * Math.PI / 36;
+                    float x = cx + r * (float) Math.cos(a), y = cy + r * (float) Math.sin(a);
+                    for (Peg p : out) {
+                        boolean own = !p.brick && p.orad > 0 && p.ox == cx && p.oy == cy
+                                && p.orad == r;
+                        if (!own && clearance(p, x, y) - PEG_R < BALL_R * 2 * 1.1f) {
+                            clear = false;
+                            break;
+                        }
+                    }
+                }
+                // And of every other turning ring's track, wherever both happen to be.
+                boolean mine = false;
+                for (float[] c : SPINS) {
+                    float d = (float) Math.hypot(c[0] - cx, c[1] - cy);
+                    if (d == 0 && c[2] == r) {
+                        mine = true;
+                        continue;
+                    }
+                    float apart = d >= c[2] + r ? d - c[2] - r
+                            : d <= Math.abs(c[2] - r) ? Math.abs(c[2] - r) - d : 0;
+                    if (apart < 2 * PEG_R + BALL_R * 2 * 1.1f) clear = false;
+                }
+                if (!clear) {
+                    float keep = spin;
+                    spin = 0;
+                    arc(cx, cy, r, a0, a1, chain);
+                    spin = keep;
+                    return;
+                }
+                if (!mine) SPINS.add(new float[]{cx, cy, r});
+            }
+            arcPegs(cx, cy, r, a0, a1, chain);
+            if (spin != 0) {
+                for (int i = first; i < out.size(); i++) {
+                    Peg p = out.get(i);
+                    p.ox = cx;
+                    p.oy = cy;
+                    p.orad = r;
+                    p.oang = (float) Math.atan2(p.y - cy, p.x - cx);
+                    p.ospeed = spin;
+                }
+            }
+        }
+
+        private void arcPegs(final float cx, final float cy, final float r, float a0, float a1,
+                             int chain) {
             string(new Curve() {
                 public float x(float t) {
                     return cx + r * (float) Math.cos(t);
@@ -672,6 +767,7 @@ final class PegBits {
         /** Adds a bumper if it has a clear ball's width (and a bit) all round it. */
         boolean bumper(float x, float y) {
             if (x < 0.12f || x > 0.88f || y < top + 0.04f || y > bottom - 0.02f) return false;
+            if (onTrack(x, y, BUMPER_R + PEG_R + BALL_R * 2 * 1.35f)) return false;
             for (Peg p : out) {
                 if (clearance(p, x, y) - BUMPER_R < BALL_R * 2 * 1.35f) return false;
             }
@@ -1081,8 +1177,11 @@ final class PegBits {
                 float cy = top + r + 0.04f + i * (span - 2 * r - 0.08f) / Math.max(1, n - 1);
                 float cx = i % 2 == 0 ? 0.36f : 0.64f;
                 float turn = i * 47;
+                // The rings turn, each the other way from the one above.
+                spin = i % 2 == 0 ? 0.3f : -0.3f;
                 arc(cx, cy, r, turn + 20, turn + 160, newChain());
                 arc(cx, cy, r, turn + 200, turn + 340, newChain());
+                spin = 0;
                 int hub = newChain();
                 peg(cx, cy, hub);
                 for (int k = 0; k < 6; k++) {
@@ -1206,6 +1305,74 @@ final class PegBits {
          * would hold the ball like a cup always has a way out of the bottom.
          */
         void polygon(float cx, float cy, float r, int sides, float turn, int open, int door) {
+            int first = out.size();
+            sides(cx, cy, r, sides, turn, open, door);
+            // Shapes turn slowly where there's room, each the other way from the last.
+            turns = -turns;
+            spinSince(first, cx, cy, turns * (0.2f + 0.02f * sides));
+        }
+
+        private int turns = 1;
+
+        /**
+         * Sets everything added since first turning about (cx, cy), if the whole band it
+         * sweeps is clear of the walls, of every piece that stands still and of every other
+         * turning thing. Otherwise it's left standing.
+         */
+        boolean spinSince(int first, float cx, float cy, float speed) {
+            if (out.size() - first < 3) return false;
+            float rmin = Float.MAX_VALUE, rmax = 0;
+            for (int i = first; i < out.size(); i++) {
+                Peg p = out.get(i);
+                if (p.brick || p.bumper) return false;
+                float d = (float) Math.hypot(p.x - cx, p.y - cy);
+                rmin = Math.min(rmin, d);
+                rmax = Math.max(rmax, d);
+            }
+            float need = BALL_R * 2 * 1.1f;
+            if (cx - rmax < 0.1f || cx + rmax > 0.9f || cy - rmax < top - 0.02f
+                    || cy + rmax > bottom + 0.02f) {
+                return false;
+            }
+            for (int i = 0; i < first; i++) {
+                Peg q = out.get(i);
+                for (int k = 0; k <= (q.brick ? 6 : 0); k++) {
+                    float qx = q.brick ? q.x + (q.x2 - q.x) * k / 6f : q.x;
+                    float qy = q.brick ? q.y + (q.y2 - q.y) * k / 6f : q.y;
+                    float d = (float) Math.hypot(qx - cx, qy - cy);
+                    float off = d < rmin ? rmin - d : d > rmax ? d - rmax : 0;
+                    float size = q.brick ? BRICK_R : q.bumper ? BUMPER_R : PEG_R;
+                    // Something already turning sweeps its own circle: allow for all of it.
+                    if (q.orad > 0) {
+                        float dc = (float) Math.hypot(q.ox - cx, q.oy - cy);
+                        float lo = Math.abs(dc - q.orad), hi = dc + q.orad;
+                        off = hi < rmin ? rmin - hi : lo > rmax ? lo - rmax : 0;
+                    }
+                    if (off - size - PEG_R < need) return false;
+                }
+            }
+            for (float[] c : SPINS) {
+                float dc = (float) Math.hypot(c[0] - cx, c[1] - cy);
+                float lo = Math.abs(dc - c[2]), hi = dc + c[2];
+                float off = hi < rmin ? rmin - hi : lo > rmax ? lo - rmax : 0;
+                if (off - 2 * PEG_R < need) return false;
+            }
+            // Rings across the band, close enough together that nothing can be put between.
+            int n = Math.max(1, (int) Math.ceil((rmax - rmin) / 0.035f));
+            for (int k = 0; k <= n; k++) SPINS.add(new float[]{cx, cy, rmin + (rmax - rmin) * k / n});
+            for (int i = first; i < out.size(); i++) {
+                Peg p = out.get(i);
+                p.ox = cx;
+                p.oy = cy;
+                p.orad = (float) Math.hypot(p.x - cx, p.y - cy);
+                p.oang = (float) Math.atan2(p.y - cy, p.x - cx);
+                p.ospeed = speed;
+            }
+            return true;
+        }
+
+        private void sides(float cx, float cy, float r, int sides, float turn, int open,
+                           int door) {
             int c = newChain();
             for (int k = 0; k < sides; k++) {
                 if ((open >> k & 1) == 1) continue;
@@ -1300,8 +1467,10 @@ final class PegBits {
             polygon(xs[2], y0, r, 5, -90, 0, 0);
             polygon(xs[0], y1, r, 6, 0, 1 << 4, 1 << 1);
             polygon(xs[1], y1, r, 8, 22.5f, 1 << 5, 1 << 1);
+            spin = 0.35f;
             arc(xs[2], y1, r, 115, 245, newChain());
             arc(xs[2], y1, r, -65, 65, newChain());
+            spin = 0;
             sprinkle();
         }
 
@@ -1327,10 +1496,15 @@ final class PegBits {
             float r = Math.min(0.4f, span * 0.44f);
             arc(0.5f, mid, r, 115, 245, newChain());
             arc(0.5f, mid, r, -65, 65, newChain());
+            // The inner rings turn against each other, so the doors keep lining up and
+            // closing again.
+            spin = 0.22f;
             arc(0.5f, mid, r * 0.72f, 20, 160, newChain());
             arc(0.5f, mid, r * 0.72f, 200, 340, newChain());
+            spin = -0.34f;
             arc(0.5f, mid, r * 0.44f, 110, 250, newChain());
             arc(0.5f, mid, r * 0.44f, -70, 70, newChain());
+            spin = 0;
             arc(0.5f, mid, r * 0.17f, 100, 440, newChain());
             sprinkle();
         }

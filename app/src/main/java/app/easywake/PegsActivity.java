@@ -465,15 +465,18 @@ public class PegsActivity extends Activity {
 
         private void burst(PegBits.Peg p, int points) {
             float px = p.brick ? (p.x + p.x2) / 2 : p.x, py = p.brick ? (p.y + p.y2) / 2 : p.y;
-            int n = p.bumper ? 14 : p.kind == 0 ? 7 : 16;
+            float hard = hardness();
+            int n = (int) ((p.bumper ? 14 : p.kind == 0 ? 7 : 16) * hard);
             int tone = p.bumper ? 0xFFFFB347 : colors[p.kind];
+            // A hard hit makes the peg jump more, too.
+            p.pop *= Math.min(1.6f, hard);
             if (rings.size() < 40) {
                 Ring g = new Ring();
                 g.x = px;
                 g.y = py;
                 g.span = p.kind == 1 || p.kind == 3 || p.bumper ? 0.5f : 0.32f;
                 g.life = g.span;
-                g.size = p.bumper ? 0.11f : p.kind == 1 || p.kind == 3 ? 0.1f : 0.05f;
+                g.size = (p.bumper ? 0.11f : p.kind == 1 || p.kind == 3 ? 0.1f : 0.05f) * hard;
                 g.color = tone;
                 rings.add(g);
             }
@@ -481,7 +484,7 @@ public class PegsActivity extends Activity {
             for (int i = 0; i < n && sparks.size() < 260; i++) {
                 Spark s = new Spark();
                 double a = rnd.nextFloat() * Math.PI * 2;
-                float v = 0.15f + rnd.nextFloat() * 0.35f;
+                float v = (0.15f + rnd.nextFloat() * 0.35f) * hard;
                 s.x = px;
                 s.y = py;
                 s.vx = (float) Math.cos(a) * v;
@@ -604,6 +607,36 @@ public class PegsActivity extends Activity {
         /** Seconds since the shot began, and when it last lit something new. */
         private float shotClock;
         private float lastNewHit;
+        /** Lit pegs still on the board, oldest first. */
+        private final List<PegBits.Peg> litOrder = new ArrayList<>();
+        /** The same, for the aim line's look ahead. */
+        private final List<PegBits.Peg> traceLit = new ArrayList<>();
+        private float traceClock;
+
+        /** How hard the ball in play last hit something: 1 is an ordinary knock. */
+        private float hardness() {
+            float most = 0;
+            for (PegBits.Ball b : flying) most = Math.max(most, b.impact);
+            return Math.max(0.7f, Math.min(2.2f, most / 0.8f));
+        }
+
+        /** Pops the pegs whose glow has run out, each leaving a quick fade behind. */
+        private void expireLit() {
+            while (!litOrder.isEmpty()
+                    && shotClock - litOrder.get(0).litAt > PegBits.LIT_SECONDS) {
+                PegBits.Peg p = litOrder.remove(0);
+                if (p.gone) continue;
+                p.gone = true;
+                pegs.remove(p);
+                if (ghosts.size() < 400) {
+                    Ghost g = new Ghost();
+                    g.peg = p;
+                    g.life = 0.28f;
+                    ghosts.add(g);
+                }
+            }
+        }
+
         private final PegBits.Hits hitter = new PegBits.Hits() {
             @Override
             public void hit(PegBits.Peg p) {
@@ -902,6 +935,8 @@ public class PegsActivity extends Activity {
             t.vx = (float) Math.sin(angle) * SPEED;
             t.vy = (float) Math.cos(angle) * SPEED;
             float clock = mapClock, phase = bucketPhase, end = worldUnits();
+            traceClock = 0;
+            traceLit.clear();
             final float phaseWas = bucketPhase;
             int bounces = 0, after = -1, most = precise ? 3500 : 1040;
             boolean touching = false;
@@ -912,8 +947,13 @@ public class PegsActivity extends Activity {
                 clock += PegBits.STEP;
                 phase += PegBits.STEP * 0.75f;
                 bucketPhase = phase;
+                traceClock += PegBits.STEP;
                 PegBits.animate(pegs, clock);
                 placeRamps();
+                for (int k = 0; k < traceLit.size(); k++) {
+                    PegBits.Peg lp = traceLit.get(k);
+                    if (traceClock - lp.litAt > PegBits.LIT_SECONDS) lp.gone = true;
+                }
                 boolean hit = PegBits.step(t, pegs, PegBits.STEP, quiet);
                 if (hit && !touching) {
                     bounces++;
@@ -949,6 +989,8 @@ public class PegsActivity extends Activity {
             paint.setStrokeCap(Paint.Cap.BUTT);
             paint.setAlpha(255);
             // Put everything back exactly as it was.
+            for (PegBits.Peg lp : traceLit) lp.gone = false;
+            traceLit.clear();
             bucketPhase = phaseWas;
             PegBits.animate(pegs, mapClock);
             placeRamps();
@@ -959,6 +1001,11 @@ public class PegsActivity extends Activity {
         private final PegBits.Hits quiet = new PegBits.Hits() {
             @Override
             public void hit(PegBits.Peg p) {
+                // Remember when the look-ahead lit it, so it can pop on time there too.
+                if (!p.bumper && !traceLit.contains(p)) {
+                    p.litAt = traceClock;
+                    traceLit.add(p);
+                }
             }
         };
 
@@ -1080,6 +1127,8 @@ public class PegsActivity extends Activity {
             }
             int before = multiplier();
             p.hit = true;
+            p.litAt = shotClock;
+            litOrder.add(p);
             p.pop = 0.2f;
             lastNewHit = shotClock;
             shotHits++;
@@ -1108,6 +1157,7 @@ public class PegsActivity extends Activity {
         }
 
         private void clearHit() {
+            litOrder.clear();
             for (int i = pegs.size() - 1; i >= 0; i--) {
                 if (pegs.get(i).hit && !pegs.get(i).fixed) {
                     pegs.get(i).gone = true;
@@ -1132,6 +1182,7 @@ public class PegsActivity extends Activity {
             mapClock += dt;
             PegBits.animate(pegs, mapClock);
             placeRamps();
+            expireLit();
             // A ball that rolls or rocks about without lighting anything new for a while
             // (say in the bottom of a bowl) pops what it lit, so it can drop on through.
             if (shotClock - lastNewHit > PegBits.NOTHING_NEW_SECONDS) {
@@ -1343,19 +1394,31 @@ public class PegsActivity extends Activity {
                 // A warm streak behind the ball, thinner and fainter toward its tail.
                 for (int i = b.trailN - 1; i >= 1; i--) {
                     float k = 1 - i / (float) b.trailN;
-                    paint.setColor(0xFFFFD98A);
-                    paint.setAlpha((int) (110 * k));
+                    paint.setColor(0xFFFFF6DC);
+                    paint.setAlpha((int) (170 * k));
                     cv.drawCircle(b.trail[i * 2] * w, b.trail[i * 2 + 1] * w,
                             BALL_R * w * (0.35f + 0.6f * k), paint);
                 }
                 paint.setAlpha(255);
+                // A white halo so the eye finds the ball at once, a dark edge so it
+                // stands off bright pegs, then the ball itself.
+                paint.setXfermode(addMode);
+                paint.setShader(glowShade);
+                paint.setAlpha(150);
+                cv.save();
+                cv.translate(b.x * w, b.y * w);
+                cv.scale(BALL_R * w * 3.2f, BALL_R * w * 3.2f);
+                cv.drawCircle(0, 0, 1f, paint);
+                cv.restore();
+                paint.setAlpha(255);
                 paint.setShader(null);
-                paint.setColor(0x55000000);
-                cv.drawCircle(b.x * w + 0.004f * w, b.y * w + 0.005f * w, BALL_R * w, paint);
+                paint.setXfermode(null);
+                paint.setColor(0xFF1A1208);
+                cv.drawCircle(b.x * w, b.y * w, BALL_R * w * 1.22f, paint);
                 cv.save();
                 cv.translate(b.x * w, b.y * w);
                 paint.setShader(ballShade);
-                cv.drawCircle(0, 0, BALL_R * w, paint);
+                cv.drawCircle(0, 0, BALL_R * w * 1.05f, paint);
                 paint.setShader(null);
                 cv.restore();
             }
@@ -1452,7 +1515,7 @@ public class PegsActivity extends Activity {
                     0xFF6E6457}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
             float br = BALL_R * w;
             ballShade = new RadialGradient(-br * 0.35f, -br * 0.4f, br * 1.5f,
-                    new int[]{0xFFFFFFFF, 0xFFD5DCE6, 0xFF6B7585},
+                    new int[]{0xFFFFFFFF, 0xFFFDFBF4, 0xFFC9C2B4},
                     new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
         }
 
@@ -1630,14 +1693,17 @@ public class PegsActivity extends Activity {
                 }
                 paint.setShader(null);
                 if (p.hit) {
-                    // Lit: a wide coloured glow that pulses, with a white-hot heart. The
-                    // glow adds to what's under it, so neighbours melt into one streak.
+                    // Lit: a soft coloured glow that breathes slowly and draws in as the
+                    // peg's time runs out, with a thin ring closing on it like a fuse.
+                    float left = shooting ? Math.max(0f, Math.min(1f,
+                            1 - (shotClock - p.litAt) / PegBits.LIT_SECONDS)) : 1f;
                     float beat = 0.5f + 0.5f * (float) Math.sin(
-                            SystemClock.uptimeMillis() / 130.0 + p.x * 31 + p.y * 17);
-                    float gr = r * (3.1f + 0.7f * beat);
+                            SystemClock.uptimeMillis() / 420.0 + p.x * 9 + p.y * 5);
+                    float gr = r * (2.0f + 1.3f * left + 0.25f * beat);
                     paint.setXfermode(addMode);
                     paint.setShader(glowShade);
                     paint.setColorFilter(tints[p.kind]);
+                    paint.setAlpha((int) (150 + 80 * left + 25 * beat));
                     cv.save();
                     cv.translate(x, y);
                     cv.scale(gr, gr);
@@ -1645,16 +1711,25 @@ public class PegsActivity extends Activity {
                     cv.restore();
                     paint.setColorFilter(null);
                     paint.setShader(null);
+                    paint.setAlpha(255);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(r * 0.2f);
+                    paint.setColor(colors[p.kind]);
+                    paint.setAlpha((int) (200 * left + 40));
+                    cv.drawCircle(x, y, r * (1.25f + 1.1f * left), paint);
+                    paint.setStyle(Paint.Style.FILL);
                     paint.setXfermode(null);
-                    // Four thin rays that turn slowly.
-                    paint.setColor(0xFFFFFFFF);
-                    paint.setAlpha((int) (90 + 90 * beat));
-                    paint.setStrokeWidth(r * 0.22f);
-                    float turn = SystemClock.uptimeMillis() / 600f + p.x * 12;
-                    for (int k = 0; k < 2; k++) {
-                        float ca = (float) Math.cos(turn + k * 1.5708f) * r * (2.0f + 0.5f * beat);
-                        float sa = (float) Math.sin(turn + k * 1.5708f) * r * (2.0f + 0.5f * beat);
-                        cv.drawLine(x - ca, y - sa, x + ca, y + sa, paint);
+                    if (p.kind != 0) {
+                        // Reds, greens and the pink keep their turning rays.
+                        paint.setColor(0xFFFFFFFF);
+                        paint.setAlpha((int) (90 + 90 * beat));
+                        paint.setStrokeWidth(r * 0.22f);
+                        float turn = SystemClock.uptimeMillis() / 600f + p.x * 12;
+                        for (int k = 0; k < 2; k++) {
+                            float ca = (float) Math.cos(turn + k * 1.5708f) * r * 2.2f;
+                            float sa = (float) Math.sin(turn + k * 1.5708f) * r * 2.2f;
+                            cv.drawLine(x - ca, y - sa, x + ca, y + sa, paint);
+                        }
                     }
                     paint.setAlpha(255);
                 } else if (p.mover) {

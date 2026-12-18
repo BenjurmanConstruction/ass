@@ -68,6 +68,8 @@ final class PegBits {
         /** A stud on a wall. */
         boolean wall;
         boolean hit;
+        /** The shot's clock when it was lit. */
+        float litAt;
         /** Part of the table: a wall kicker. Never lights, scores or pops. */
         boolean fixed;
         /** Taken off the board (so a rail to it no longer exists). */
@@ -91,6 +93,11 @@ final class PegBits {
     static final class Ball {
         float x, y, vx, vy;
         float slowFor;
+        /** How hard the last contact was (speed into the surface), for the effects. */
+        float impact;
+        /** Bumper kicks in a row with no peg or wall between. After two the next bumper
+         * goes soft, so a pair of bumpers can't bat the ball back and forth. */
+        int bumperRun;
         /** Where the ball has just been (x, y pairs, newest first), for the streak behind it. */
         final float[] trail = new float[28];
         int trailN;
@@ -98,6 +105,10 @@ final class PegBits {
 
     /** A ball that touches nothing new for this long pops what it lit and drops on. */
     static final float NOTHING_NEW_SECONDS = 2.5f;
+    /** A lit peg glows this long, then pops off the board even while the ball is in play. */
+    static final float LIT_SECONDS = 1.6f;
+    /** The hardest a bumper will fire the ball. */
+    static final float BUMPER_TOP = 1.9f;
 
     interface Hits {
         void hit(Peg p);
@@ -121,10 +132,12 @@ final class PegBits {
         if (b.x < BALL_R) {
             b.x = BALL_R;
             b.vx = Math.max(Math.abs(b.vx) * 0.9f, WALL_KICK);
+            b.bumperRun = 0;
             touched = true;
         } else if (b.x > 1 - BALL_R) {
             b.x = 1 - BALL_R;
             b.vx = -Math.max(Math.abs(b.vx) * 0.9f, WALL_KICK);
+            b.bumperRun = 0;
             touched = true;
         }
         if (b.y < BALL_R) {
@@ -134,6 +147,7 @@ final class PegBits {
         }
         for (int i = 0; i < pegs.size(); i++) {
             Peg p = pegs.get(i);
+            if (p.gone) continue;
             float cx, cy, reach;
             Peg lit = p;
             boolean onRail = false;
@@ -189,7 +203,8 @@ final class PegBits {
             b.y = cy + ny * reach;
             float along = b.vx * nx + b.vy * ny;
             boolean fired = false;
-            if (along < 0 && p.bumper && p.kicks < BUMPER_SHOTS) {
+            if (along < 0) b.impact = -along;
+            if (along < 0 && p.bumper && p.kicks < BUMPER_SHOTS && b.bumperRun < 2) {
                 // A live bumper fires the ball up and away, leaning toward the middle of
                 // the board. Hit from underneath it just knocks the ball back down.
                 float ax = nx * 0.7f, ay = ny - 1f;
@@ -200,8 +215,12 @@ final class PegBits {
                     ax = p.x < 0.47f ? 0.3f : p.x > 0.53f ? -0.3f : (b.vx >= 0 ? 0.3f : -0.3f);
                 }
                 float al = (float) Math.sqrt(ax * ax + ay * ay);
-                b.vx = ax / al * BUMPER_KICK;
-                b.vy = ay / al * BUMPER_KICK;
+                // The harder the ball comes in, the harder it's fired back out.
+                float in = (float) Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+                float kick = Math.min(BUMPER_TOP, Math.max(BUMPER_KICK, in * 0.95f));
+                b.vx = ax / al * kick;
+                b.vy = ay / al * kick;
+                b.bumperRun++;
                 // The aim line looks ahead without using the bumper up.
                 if (hits != null) {
                     p.kicks++;
@@ -219,6 +238,12 @@ final class PegBits {
                 // what carries it round the inside of a curve. A square hit still bounces.
                 boolean glance = onRail && (-along < ROLL_ANGLE * speed || -along < 0.1f);
                 if (glance) bounce = 0.05f;
+                // A ball that comes in fast gets a springier bounce: a hard hit should
+                // look like one.
+                else if (bounce > 0 && -along > 0.7f) {
+                    bounce += 0.12f * Math.min(1f, (-along - 0.7f) / 0.8f);
+                }
+                if (!p.bumper) b.bumperRun = 0;
                 b.vx -= (1 + bounce) * along * nx;
                 b.vy -= (1 + bounce) * along * ny;
                 if (!p.brick && !glance && -along > 0.1f) {
@@ -250,6 +275,21 @@ final class PegBits {
             if (pegs.get(i).hit && !pegs.get(i).fixed) {
                 pegs.get(i).gone = true;
                 pegs.remove(i);
+            }
+        }
+    }
+
+    /**
+     * Pops the pegs that have glowed long enough. now is the shot's clock; each peg's litAt
+     * is when it was lit. Anything popped is added to popped, if given.
+     */
+    static void expire(List<Peg> pegs, float now, List<Peg> popped) {
+        for (int i = pegs.size() - 1; i >= 0; i--) {
+            Peg p = pegs.get(i);
+            if (p.hit && !p.fixed && now - p.litAt > LIT_SECONDS) {
+                p.gone = true;
+                pegs.remove(i);
+                if (popped != null) popped.add(p);
             }
         }
     }

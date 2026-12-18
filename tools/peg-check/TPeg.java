@@ -153,6 +153,7 @@ public class TPeg {
         rolling();
         bumpers();
         turning();
+        reactions();
         System.out.printf("      red pegs lit per shot, averaged over every map: %.2f; shots "
                 + "lighting 85 or more pegs: %.0f%%%n", reds / (39 * 120f), big / (39 * 1.2f));
         System.out.println(fails == 0 ? "ALL PASSED (" + n + " checks)" : fails + " FAILED");
@@ -227,6 +228,92 @@ public class TPeg {
         check("pegs on a ring stay on it", kept);
         check("a turning ring always leaves room for the ball", room);
         check("the same shot stepped twice follows the same path exactly", same);
+    }
+
+    /** Hard hits bounce harder, two bumpers can't bat the ball about, lit pegs pop on time. */
+    static void reactions() {
+        // The same peg, hit square from above, slow and fast: what share of the speed
+        // comes back.
+        float[] back = new float[2];
+        float[] in = {0.5f, 1.8f};
+        for (int k = 0; k < 2; k++) {
+            List<PegBits.Peg> pegs = new ArrayList<>();
+            PegBits.Peg p = new PegBits.Peg();
+            p.x = 0.5f;
+            p.y = 0.6f;
+            pegs.add(p);
+            PegBits.Ball b = new PegBits.Ball();
+            b.x = 0.5f;
+            b.y = 0.6f - PegBits.PEG_R - PegBits.BALL_R - 0.004f;
+            b.vy = in[k];
+            for (int i = 0; i < 20 && b.vy > 0; i++) PegBits.step(b, pegs, PegBits.STEP, null);
+            back[k] = -b.vy / in[k];
+        }
+        System.out.printf("      speed kept off a peg: slow hit %.2f, fast hit %.2f%n", back[0], back[1]);
+        check("a fast ball comes off a peg with more of its speed than a slow one",
+                back[1] > 0.92f && back[1] < 1.0f);
+        // A fast ball into a bumper leaves faster than the bumper's ordinary kick.
+        List<PegBits.Peg> pegs = new ArrayList<>();
+        PegBits.Peg bp = new PegBits.Peg();
+        bp.x = 0.3f;
+        bp.y = 0.6f;
+        bp.bumper = true;
+        bp.fixed = true;
+        pegs.add(bp);
+        PegBits.Ball b = new PegBits.Ball();
+        b.x = 0.31f;
+        b.y = 0.6f - PegBits.BUMPER_R - PegBits.BALL_R - 0.004f;
+        b.vy = 1.8f;
+        PegBits.Hits none = new PegBits.Hits() {
+            public void hit(PegBits.Peg p) {
+            }
+        };
+        for (int i = 0; i < 20 && b.vy > 0; i++) PegBits.step(b, pegs, PegBits.STEP, none);
+        float out = (float) Math.hypot(b.vx, b.vy);
+        check("a fast ball is fired off a bumper harder (" + out + ")",
+                out > PegBits.BUMPER_KICK * 1.5f && out <= PegBits.BUMPER_TOP + 1e-3f);
+        // Two bumpers side by side, ball dropped between: never more than two kicks in a
+        // row, and the ball is gone from between them within a few seconds.
+        int worstRun = 0, worstKicks = 0;
+        for (int t = 0; t < 40; t++) {
+            pegs = new ArrayList<>();
+            for (int k = 0; k < 2; k++) {
+                PegBits.Peg q = new PegBits.Peg();
+                q.x = 0.38f + k * 0.24f;
+                q.y = 0.8f;
+                q.bumper = true;
+                q.fixed = true;
+                pegs.add(q);
+            }
+            b = new PegBits.Ball();
+            b.x = 0.4f + t * 0.005f;
+            b.y = 0.5f;
+            final int[] kicks = {0};
+            for (int i = 0; i < 4000 && b.y < 1.2f; i++) {
+                PegBits.step(b, pegs, PegBits.STEP, new PegBits.Hits() {
+                    public void hit(PegBits.Peg p) {
+                        kicks[0]++;
+                    }
+                });
+                worstRun = Math.max(worstRun, b.bumperRun);
+            }
+            worstKicks = Math.max(worstKicks, kicks[0]);
+        }
+        check("two bumpers never kick more than twice in a row (" + worstRun + ", "
+                + worstKicks + " kicks at most)", worstRun <= 2 && worstKicks <= 2);
+        // Lit pegs pop when their time is up, and not before.
+        pegs = new ArrayList<>();
+        PegBits.Peg a1 = new PegBits.Peg(), a2 = new PegBits.Peg();
+        a1.hit = true;
+        a1.litAt = 0.2f;
+        a2.hit = true;
+        a2.litAt = 1.0f;
+        pegs.add(a1);
+        pegs.add(a2);
+        List<PegBits.Peg> popped = new ArrayList<>();
+        PegBits.expire(pegs, 0.2f + PegBits.LIT_SECONDS + 0.01f, popped);
+        check("a lit peg pops after " + PegBits.LIT_SECONDS + " seconds, a newer one stays",
+                pegs.size() == 1 && pegs.get(0) == a2 && popped.size() == 1 && a1.gone);
     }
 
     /** A bumper fires the ball up, a limited number of times a shot, and never pops. */

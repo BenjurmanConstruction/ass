@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v80**.
+- Latest release: **v81**.
 
 ## Standing rules
 
@@ -1025,6 +1025,25 @@ a tiny ramp each side of the bucket; start on a random map each time.
   takes the layout from `map` and the red count from `lvl`.
 - Test games (unaimed): 64 pegs a shot, 32 s a shot (was 26: slower fall), 21% of shots
   light 85+, no map cleared in 180 games.
+
+## v81: Peg Pop: brighter ball, timed peg pop-off, no bumper ping-pong, harder hits
+
+Asked for: ball easier to see; no spinning lines on lit yellow pegs; a better glow while
+lit pegs wait to go; they sit glowing too long; the ball bats between two bumpers for ages;
+a fast ball gets a "weak ass bounce" off pegs and bumpers.
+
+- **Ball**: near-white with a dark edge, an additive white halo and a brighter trail.
+- **Lit pegs** pop off by themselves `PegBits.LIT_SECONDS` (1.6 s) after being lit, mid-shot
+  (`Peg.litAt`, `expireLit()` in `advance`, `PegBits.expire` for the tools). The engine now
+  skips `gone` pegs. `drawAim` mirrors this (`traceLit`, `traceClock`) so Precision Aim stays
+  exact. Glow: slow breathing, shrinks as time runs out, with a ring closing in like a fuse.
+  Rays removed on yellow only (asked for yellow); reds, greens and pink keep them.
+- **Bumpers**: `Ball.bumperRun` counts kicks in a row; after two, bumpers are soft until
+  the ball touches a peg or wall. Kick speed is `max(BUMPER_KICK, 0.95 x speed in)`, capped
+  at `BUMPER_TOP` 1.9.
+- **Hard hits**: bounce rises by up to 0.12 above 0.7 speed into the surface (a 1.8 hit
+  keeps about all its speed; never more). `Ball.impact` scales the sparks, ring and peg jump.
+- Test games: 30 s a shot (was 32), unstick rules fired 217 times in 540 shots (was 703).
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

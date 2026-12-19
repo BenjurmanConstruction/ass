@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v84**.
+- Latest release: **v85**.
 
 ## Standing rules
 
@@ -1114,6 +1114,15 @@ casino" (the owner's wording, on his own game).
   3.6 m and slide into the wall; they have no collision, so nothing ever waits for them.
 - Sign 35 `CasinoArt.WELCOME`, standing on the front edge of the awning under THE GILDED ACE
   (`CasinoPlaces`, with a dark backing box).
+
+## v85: Lucky Pawn's counter crashed the app
+
+The crash note (v75) did its job: the user pasted
+`ArrayIndexOutOfBoundsException: length=8; index=8 at CasinoActivity.addStoreItems`.
+`world.worn` has one place per clothing slot (8); gear items (pro lockpicks, duffel) have
+slot `GEAR` = 8, and `addStoreItems` read `worn[it.slot]` for every item. So opening Lucky
+Pawn's shop crashed every time since gear was added. Guarded there and in the wardrobe list.
+This may also have been the "app has a bug" crash reported before v75.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

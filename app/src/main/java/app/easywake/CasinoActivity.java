@@ -1038,7 +1038,8 @@ public class CasinoActivity extends Activity {
         for (final CasinoShop.Item it : CasinoShop.ALL) {
             if (!it.store.equals(store)) continue;
             boolean own = owns(it.id);
-            boolean wearing = it.id.equals(world.worn[it.slot]);
+            // Gear (lockpicks and the like) is owned, not worn: it has no place in worn[].
+            boolean wearing = it.slot < world.worn.length && it.id.equals(world.worn[it.slot]);
             String state = !own ? String.format(Locale.US, "%,d", it.price)
                     : (it.slot == CasinoShop.GEAR ? "owned" : (wearing ? "wearing" : "owned: wear"));
             items.add(it.name + " — " + state);
@@ -1252,7 +1253,7 @@ public class CasinoActivity extends Activity {
         for (CasinoShop.Item it : CasinoShop.ALL) {
             if (!owns(it.id) || it.slot == CasinoShop.GEAR) continue;
             mine.add(it);
-            boolean on = it.id.equals(world.worn[it.slot]);
+            boolean on = it.slot < world.worn.length && it.id.equals(world.worn[it.slot]);
             names.add((on ? "✓ " : "    ") + it.name + "  (" + CasinoShop.SLOT_NAMES[it.slot]
                     + ")");
         }

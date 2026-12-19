@@ -361,6 +361,10 @@ final class CasinoPlaces {
         for (float x : new float[]{-3.0f, 3.0f}) {
             m.cylinder(x, 16.2f, 0.06f, 0.06f, 0, 3.0f, CasinoWorld.BRASS, 0, 0.15f, 8);
         }
+        // The welcome sign, standing on the front edge of the awning and facing the street.
+        m.boxAA(-3.15f, 3.3f, 16.3f, 3.15f, 4.5f, 16.42f, 0xFF0A0A0E, 0);
+        m.panel(0, 16.435f, SOUTH, 6.2f, 3.34f, 4.47f, 0xFFFFFFFF, 1,
+                CasinoArt.sign(CasinoArt.WELCOME));
         // Gold light strips down the facade.
         for (float x = -16; x <= 16.1f; x += 4) {
             if (Math.abs(x) < 2) continue;

@@ -1970,6 +1970,7 @@ final class CasinoWorld {
         }
 
         if (life != null) life.update(dt);
+        updateEntry(dt);
         updateCombat(dt);
         updateRange(dt);
         updateSuspicion(dt);
@@ -4105,7 +4106,64 @@ final class CasinoWorld {
         }
     }
 
+    /** How far the casino's sliding glass doors are open: 0 shut, 1 wide open. */
+    float entryOpen;
+
+    /** The front doors slide apart for anyone who comes near, you or anybody else. */
+    private void updateEntry(float dt) {
+        boolean near = false;
+        for (Person p : allPeople()) {
+            if (!p.active || p.dead || p.ko) continue;
+            if (p == player && traffic.driving != null) continue;
+            if (Math.abs(p.x) < 2.4f && Math.abs(p.z - Z1) < 3.6f) {
+                near = true;
+                break;
+            }
+        }
+        float want = near ? 1 : 0;
+        entryOpen += Math.signum(want - entryOpen) * Math.min(Math.abs(want - entryOpen),
+                dt * (near ? 3.6f : 1.6f));
+    }
+
+    /**
+     * Two glass panels in brass frames across the front doorway. They slide sideways into
+     * the wall, and nothing ever has to stop for them: they're open before you arrive.
+     */
+    private void drawEntry(PartSink s) {
+        if (far(0, Z1)) return;
+        float slide = entryOpen * 1.52f;
+        for (int side = -1; side <= 1; side += 2) {
+            float cx = side * (0.8f + slide);
+            // Glass.
+            Mat.identity(tmp);
+            Mat.translate(tmp, cx, 1.27f, Z1);
+            Mat.scale(tmp, 1.5f, 2.4f, 0.025f);
+            s.part(tmp, 0x58C8D2CC, 0.1f);
+            // Frame: two uprights, a head and a kick rail.
+            for (int e = -1; e <= 1; e += 2) {
+                Mat.identity(tmp);
+                Mat.translate(tmp, cx + e * 0.775f, 1.26f, Z1);
+                Mat.scale(tmp, 0.05f, 2.5f, 0.05f);
+                s.part(tmp, BRASS, 0.15f);
+            }
+            Mat.identity(tmp);
+            Mat.translate(tmp, cx, 2.485f, Z1);
+            Mat.scale(tmp, 1.6f, 0.05f, 0.05f);
+            s.part(tmp, BRASS, 0.15f);
+            Mat.identity(tmp);
+            Mat.translate(tmp, cx, 0.12f, Z1);
+            Mat.scale(tmp, 1.6f, 0.2f, 0.05f);
+            s.part(tmp, BRASS, 0.15f);
+            // A long pull handle on the meeting edge.
+            Mat.identity(tmp);
+            Mat.translate(tmp, cx - side * 0.66f, 1.15f, Z1 + 0.05f);
+            Mat.scale(tmp, 0.03f, 0.5f, 0.03f);
+            s.part(tmp, 0xFFE8E0D0, 0.2f);
+        }
+    }
+
     private void drawDoors(PartSink s) {
+        drawEntry(s);
         for (Door d : doors) {
             float ang = d.open * 1.6f;
             Mat.identity(tmp);

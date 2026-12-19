@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v83**.
+- Latest release: **v84**.
 
 ## Standing rules
 
@@ -1103,6 +1103,17 @@ without doors flicker.
 - Test bot numbers (walks at 4.2 m/s with doors unlocked, so better than a person): about
   4,000 coupons in 25 min on foot; 25 fares in 10 min in a cab.
 - Not seen on a phone: how the light column looks, whether offers come too often, frame rate.
+
+## v84: sliding doors and a welcome sign on the casino
+
+Asked for: sliding doors on the casino entrance and a sign reading "welcome to the fucking
+casino" (the owner's wording, on his own game).
+
+- `CasinoWorld.entryOpen` / `updateEntry` / `drawEntry`: two glass panels in brass frames
+  across the front doorway. They open in about 0.3 s for anyone (you or a passer-by) within
+  3.6 m and slide into the wall; they have no collision, so nothing ever waits for them.
+- Sign 35 `CasinoArt.WELCOME`, standing on the front edge of the awning under THE GILDED ACE
+  (`CasinoPlaces`, with a dark backing box).
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

@@ -19,7 +19,7 @@ Knowledge Points (KP) that unlock things on a skill tree.
 - Download link: `https://github.com/BenjurmanConstruction/ass/releases/download/vN/EasyWake-vN.apk`
 - Install on my Samsung: turn Auto Blocker off, install over the old app, turn it back on.
 - Commit with a message ending in `[skip ci]` to push without making a new release.
-- Latest release: **v82**.
+- Latest release: **v83**.
 
 ## Standing rules
 
@@ -1063,6 +1063,46 @@ of the map; backdrops can be dark, not all sunrises; new maps that show the ball
   that curl up at the end), Pinball Alley (lanes, bumper triangles, feeders), Loop the Loop
   (turning rings with two openings). They use `dust()` (thin loose pegs) so the rails stay
   clear. Starting map is random over 45.
+
+## v83: free roam: doorway flicker fixed, street life, odd jobs and standing
+
+Asked for: free roam (the 3D city, "Walk the casino") lacks life and purpose; and doorways
+without doors flicker.
+
+**Flicker, two causes, both fixed:**
+- The camera treated the next room as a wall (`regionAt(px, pz) != reg`), so it snapped from
+  4.6 m to 0.6 m behind your head every time you crossed a room's edge, and back out again.
+  Now each point along the camera's line is held to its own room's ceiling (`headroom()`),
+  the camera ducks under a doorway's top instead of pulling in, and its height eases
+  (`camYNow`). Same fix in `aimEye`. Check: `tools/claude-mode/TCam` (was 12 pops, now 0).
+- The brass frame on the casino's entrance had faces lying exactly on the wall's end faces
+  (and 1,685 faces city-wide lay exactly on another). `Mesh.settle()` runs at build and lifts
+  each later-built coplanar face 3 mm along its normal. Check: `TFlicker`. **`ZF` over-counts**
+  (it assumes every 6 vertices are a quad; triangles knock it out of step): trust TFlicker.
+
+**Street life and purpose (`CasinoLife.java`, pure; `world.life`; check `TLife`):**
+- Odd jobs offer themselves about every 15 to 30 s while nothing else is going on (no
+  contract, alarm, stars, range round) and lapse if ignored. Gold marker, light column and
+  plate in the world, gold dot on minimap and map, gold line at the top of the screen
+  (the contract's red one wins if both).
+  - **Package**: pick up at one of 20 named stops (`STOPS`), deliver to another against a
+    clock; +25% if fast, half if late, dropped 150 s after the deadline.
+  - **Taxi fares**: only while driving a taxi; a waving passenger at the stop, tip unless the
+    car took more than 12 damage; next fare comes within seconds.
+  - **Dropped wallet**: pick it up, hand it back for a tip and +3 standing, or keep it
+    (more coupons, -2 standing).
+- **Standing** (`life.rep`, Prefs `cityRep`): Stranger, Familiar face, Regular, Local hero,
+  Big shot, Legend of the Strip at 0/10/30/70/150/300. +8% job pay per rank. Shown in the
+  Contracts title and in each job's toast.
+- Passers-by stop and talk to each other (`chatT/chatWith`), and say hello as you pass, with
+  different lines as your standing rises.
+- More people outdoors (17 to 37 wanderers). To pay for it: wanderers farther than
+  `ASLEEP` 66 m stand still, and only two wanderers may work out a route per frame
+  (`pathsThisFrame`; staff, guards, cops and fighters never wait). Update cost on the build
+  machine went from about 0.9 to 1.3 ms a frame.
+- Test bot numbers (walks at 4.2 m/s with doors unlocked, so better than a person): about
+  4,000 coupons in 25 min on foot; 25 fares in 10 min in a cab.
+- Not seen on a phone: how the light column looks, whether offers come too often, frame rate.
 
 ## Ideas not built yet
 - Queued (user asked): a real fight system (melee: blocks, combos, fighters who fight

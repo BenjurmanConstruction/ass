@@ -296,6 +296,84 @@ final class CasinoWorld {
         }
 
         /**
+         * Where one flat face was built lying exactly on another (a door frame's side on the
+         * end of the wall it's set into, say), the two fight for the same pixels and the
+         * surface flickers. This lifts the later-built face 3 mm off the earlier one, in the
+         * direction it faces, so it simply wins. Ground-level floors are left alone:
+         * sortGround deals with those. Returns how many faces were lifted.
+         */
+        int settle() {
+            int tri = 3 * STRIDE, n = floats / tri;
+            // A face is a run of triangles in a row that share a plane and a facing.
+            int[] first = new int[n], last = new int[n], axis = new int[n], lift = new int[n];
+            float[] plane = new float[n], sign = new float[n];
+            float[][] box = new float[n][];
+            int faces = 0;
+            for (int t = 0; t < n; t++) {
+                int i = t * tri;
+                float nx = data[i + 3], ny = data[i + 4], nz = data[i + 5];
+                int ax = Math.abs(nx) > 0.99f ? 0 : Math.abs(ny) > 0.99f ? 1
+                        : Math.abs(nz) > 0.99f ? 2 : -1;
+                if (ax < 0) continue;
+                float sg = Math.signum(ax == 0 ? nx : ax == 1 ? ny : nz);
+                float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+                for (int k = 0; k < 3; k++) {
+                    float v = data[i + k * STRIDE + ax];
+                    lo = Math.min(lo, v);
+                    hi = Math.max(hi, v);
+                }
+                if (hi - lo > 1e-4f) continue;
+                // The ground: up-facing and at floor height.
+                if (ax == 1 && sg > 0 && lo > -0.01f && hi < 0.06f) continue;
+                int u = ax == 0 ? 1 : 0, w = ax == 2 ? 1 : 2;
+                boolean joins = faces > 0 && last[faces - 1] == t - 1 && axis[faces - 1] == ax
+                        && sign[faces - 1] == sg && Math.abs(plane[faces - 1] - lo) < 1e-4f;
+                int f = joins ? faces - 1 : faces++;
+                if (!joins) {
+                    first[f] = t;
+                    axis[f] = ax;
+                    sign[f] = sg;
+                    plane[f] = lo;
+                    box[f] = new float[]{Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE,
+                            -Float.MAX_VALUE};
+                }
+                last[f] = t;
+                for (int k = 0; k < 3; k++) {
+                    float a = data[i + k * STRIDE + u], b = data[i + k * STRIDE + w];
+                    box[f][0] = Math.min(box[f][0], a);
+                    box[f][1] = Math.min(box[f][1], b);
+                    box[f][2] = Math.max(box[f][2], a);
+                    box[f][3] = Math.max(box[f][3], b);
+                }
+            }
+            java.util.Map<Long, java.util.List<Integer>> shelves = new java.util.HashMap<>();
+            int moved = 0;
+            for (int f = 0; f < faces; f++) {
+                long key = (long) Math.round(plane[f] * 2000) * 8 + axis[f] * 2
+                        + (sign[f] > 0 ? 1 : 0);
+                java.util.List<Integer> shelf = shelves.get(key);
+                if (shelf == null) {
+                    shelf = new java.util.ArrayList<>();
+                    shelves.put(key, shelf);
+                }
+                for (int e : shelf) {
+                    if (Math.abs(plane[e] - plane[f]) > 2e-4f) continue;
+                    float ou = Math.min(box[e][2], box[f][2]) - Math.max(box[e][0], box[f][0]);
+                    float ov = Math.min(box[e][3], box[f][3]) - Math.max(box[e][1], box[f][1]);
+                    if (ou > 0.01f && ov > 0.01f) lift[f] = Math.max(lift[f], lift[e] + 1);
+                }
+                shelf.add(f);
+                if (lift[f] == 0) continue;
+                moved++;
+                float by = Math.min(lift[f], 10) * 0.003f * sign[f];
+                for (int t = first[f]; t <= last[f]; t++) {
+                    for (int k = 0; k < 3; k++) data[t * tri + k * STRIDE + axis[f]] += by;
+                }
+            }
+            return moved;
+        }
+
+        /**
          * Moves every flat piece of ground (roads, sidewalks, floors, paint, crosswalks) to the
          * end, lowest first, and returns the vertex where they start. The renderer draws them
          * last without writing depth, so overlapping layers paint in order and never flicker.
@@ -715,6 +793,12 @@ final class CasinoWorld {
         // Everything outside the main room, then the city around it.
         CasinoPlaces.build(this);
         CasinoCity.build(this);
+        // A lifted face can land on a third one, so go round until nothing moves.
+        for (int pass = 0; pass < 6; pass++) {
+            int moved = mesh.settle();
+            settled += moved;
+            if (moved == 0) break;
+        }
         groundStart = mesh.sortGround();
         nav = new CasinoNav(WX0, WZ0, WX1, WZ1, walls);
         for (Door d : doors) nav.doorway(d.x, d.z, d.alongX, d.w);
@@ -774,6 +858,16 @@ final class CasinoWorld {
         boolean moved = p.path != null && Math.hypot(p.ptx - tx, p.ptz - tz) > 1.2f;
         p.repath -= dt;
         if (p.path == null || moved || p.repath <= 0 && p.pathStuck > 1.0f) {
+            // Working out a route is the dearest thing a walker does. Only a couple of
+            // passers-by may do it in any one frame; the rest wait their turn, so a busy
+            // street can't make the game hitch. Staff, guards, police and anyone in a
+            // fight never wait.
+            boolean urgent = p.kind != WANDER || p.fighter;
+            if (!urgent && pathsThisFrame >= 2) {
+                p.walk = Math.max(0, p.walk - dt * 4);
+                return;
+            }
+            pathsThisFrame++;
             p.path = nav.find(p.x, p.z, tx, tz, 6000);
             p.pathI = 0;
             p.ptx = tx;
@@ -833,6 +927,8 @@ final class CasinoWorld {
 
     /** First vertex of the ground layers at the end of the mesh. */
     int groundStart;
+    /** How many faces were lifted off others they lay exactly on (Mesh.settle). */
+    int settled;
 
     final float[][] blackjackSeats = new float[4][];
 
@@ -1219,6 +1315,11 @@ final class CasinoWorld {
         float serveT;
         Person serving;
         String[] serveLines;
+        /** Stopped for a word with someone (CasinoLife): time left, who with, next line. */
+        float chatT, chatCool, chatLine;
+        Person chatWith;
+        /** Won't say hello to you again before this time. */
+        float helloAt;
         final int id = nextPersonId++;
     }
 
@@ -1395,7 +1496,13 @@ final class CasinoWorld {
         traffic = new CasinoTraffic(this, seed);
         traffic.spawnAll();
         fight = new CasinoFight(this, seed);
+        life = new CasinoLife(this, seed);
     }
+
+    /** Street life and odd jobs. */
+    CasinoLife life;
+    /** Routes worked out so far this frame (see goTo). */
+    private int pathsThisFrame;
 
     Person newPerson(int kind) {
         Person p = new Person();
@@ -1449,9 +1556,11 @@ final class CasinoWorld {
 
         float[] casinoArea = {X0 + 1, Z0 + 1.5f, X1 - 1, Z1 - 1};
         for (int i = 0; i < 7; i++) wanderer(casinoArea);
+        // The streets are busy: the long pavements get a small crowd each.
         for (float[] a : CasinoPlaces.OUTSIDE_AREAS) {
-            wanderer(a);
-            if (a[2] - a[0] > 40) wanderer(a);
+            float len = Math.max(a[2] - a[0], a[3] - a[1]);
+            int n = len > 150 ? 5 : len > 80 ? 3 : 2;
+            for (int i = 0; i < n; i++) wanderer(a);
         }
         int[] taken = {0, 2, 3, 5};
         for (int t : taken) {
@@ -1595,6 +1704,7 @@ final class CasinoWorld {
         if (fight != null) dt *= fight.timeScale();
         time += dt;
         sounds = 0;
+        pathsThisFrame = 0;
 
         if (escort > 0) {
             float before = escort;
@@ -1813,6 +1923,13 @@ final class CasinoWorld {
             }
             switch (p.kind) {
                 case WANDER:
+                    // People a long way off (well past where anything is drawn) stand
+                    // still until you come nearer: nobody can see them, and it keeps a
+                    // busy city cheap to run.
+                    if (dist2(p.x, p.z, me.x, me.z) > ASLEEP * ASLEEP) {
+                        p.walk = 0;
+                        break;
+                    }
                     wander(p, dt);
                     break;
                 case GUARD:
@@ -1852,6 +1969,7 @@ final class CasinoWorld {
             }
         }
 
+        if (life != null) life.update(dt);
         updateCombat(dt);
         updateRange(dt);
         updateSuspicion(dt);
@@ -3679,17 +3797,25 @@ final class CasinoWorld {
         float tx = me.x, ty = 1.45f, tz = me.z;
         float cp = (float) Math.cos(camPitch), sp = (float) Math.sin(camPitch);
         float fx = (float) Math.sin(camYaw), fz = (float) -Math.cos(camYaw);
-        int reg = regionAt(tx, tz);
-        float ceil = reg >= 0 ? regions.get(reg)[4] - 0.25f : 30;
+        float ceil = 30;
         float dist = camDist;
-        // Pull in when a wall or anything tall is between you and the camera.
+        // Pull in when a wall, a ceiling or anything tall is between you and the camera.
+        // Each point along the way is held to the ceiling of the room it is in, so the
+        // camera can look back through an open doorway into the room you just left. (It
+        // used to treat the next room as a wall, and snapped to your shoulder every time
+        // you crossed a doorway.)
+        // Under a doorway's top the camera ducks instead of pulling in, so walking through
+        // one doesn't jerk the view.
         for (int k = 1; k <= 20; k++) {
             float t = k / 20f * camDist;
-            float px = tx - fx * cp * t, pz = tz - fz * cp * t, py = ty + sp * t;
-            if (py > ceil || blocked(px, py, pz) || regionAt(px, pz) != reg) {
+            float px = tx - fx * cp * t, pz = tz - fz * cp * t;
+            float top = Math.min(ceil, headroom(px, pz));
+            float py = Math.min(ty + sp * t, top);
+            if (top < ty + 0.3f || blocked(px, py, pz)) {
                 dist = Math.max(0.6f, t - 0.35f);
                 break;
             }
+            ceil = top;
         }
         // Snap in when something's in the way, but ease back out so it doesn't pump.
         float since = Math.max(0, Math.min(0.1f, time - camDistAt));
@@ -3697,8 +3823,11 @@ final class CasinoWorld {
         if (dist < camDistNow || camDistNow <= 0) camDistNow = dist;
         else camDistNow += (dist - camDistNow) * Math.min(1, since * 3);
         dist = camDistNow;
-        float ex = tx - fx * cp * dist, ey = Math.min(ceil, ty + sp * dist),
-                ez = tz - fz * cp * dist;
+        // The height eases to where it should be, so ducking under a doorway is a glide.
+        float wantY = Math.min(ceil, ty + sp * dist);
+        if (camYNow <= 0 || since <= 0) camYNow = wantY;
+        else camYNow += (wantY - camYNow) * Math.min(1, since * 10);
+        float ex = tx - fx * cp * dist, ey = camYNow, ez = tz - fz * cp * dist;
         if (me.shake > 0) {
             float k = me.shake * 0.12f;
             ex += (float) Math.sin(time * 71) * k;
@@ -3751,8 +3880,7 @@ final class CasinoWorld {
         float rx = (float) Math.cos(camYaw), rz = (float) Math.sin(camYaw);
         float sx = me.x + rx * 0.8f, sy = 1.78f, sz = me.z + rz * 0.8f;
         float back = weapon != null && weapon.fov < 25 ? 0.2f : 2.0f;
-        int reg = regionAt(me.x, me.z);
-        if (blocked(sx, sy, sz) || regionAt(sx, sz) != reg) {
+        if (blocked(sx, sy, sz) || sy > headroom(sx, sz)) {
             sx = me.x;
             sz = me.z;
         }
@@ -3761,7 +3889,7 @@ final class CasinoWorld {
         for (int k = 1; k <= 10; k++) {
             float t = back * k / 10;
             float px = sx - fwd[0] * t, py = sy - fwd[1] * t, pz = sz - fwd[2] * t;
-            if (blocked(px, py, pz) || regionAt(px, pz) != reg) break;
+            if (blocked(px, py, pz) || py > headroom(px, pz)) break;
             ok = t;
         }
         ok = Math.max(0, ok - 0.15f);
@@ -3820,7 +3948,23 @@ final class CasinoWorld {
     /** Seconds the camera stays where you dragged it before following the car again. */
     float lookT;
     boolean running;
-    private float camDistNow, camDistAt;
+    float camDistNow, camDistAt, camYNow;
+
+    /**
+     * How high the camera may be over a spot: just under the ceiling of the room it's in,
+     * just under the top of a doorway if it's in one, and as high as it likes outdoors.
+     */
+    private float headroom(float x, float z) {
+        int at = regionAt(x, z);
+        float top = at >= 0 ? regions.get(at)[4] - 0.25f : 30;
+        float m = 0.15f;
+        for (float[] w : walls) {
+            if (w.length > 5 && x > w[0] - m && x < w[2] + m && z > w[1] - m && z < w[3] + m) {
+                top = Math.min(top, w[5] - 0.3f);
+            }
+        }
+        return top;
+    }
 
     static float angleDiff(float a, float b) {
         float d = a - b;
@@ -3892,6 +4036,8 @@ final class CasinoWorld {
 
     /** Things farther than this from you aren't drawn, to keep older phones smooth. */
     static final float DRAW_FAR = 62;
+    /** Passers-by farther than this from you don't bother walking about. */
+    static final float ASLEEP = 66;
 
     boolean far(float x, float z) {
         return dist2(x, z, player.x, player.z) > DRAW_FAR * DRAW_FAR;
@@ -3920,6 +4066,7 @@ final class CasinoWorld {
         }
         drawDoors(sink);
         drawPickups(sink);
+        if (life != null) life.draw(sink);
         for (float[] t : tracers) {
             float dx = t[3] - t[0], dy = t[4] - t[1], dz = t[5] - t[2];
             float hz = (float) Math.hypot(dx, dz), len = (float) Math.hypot(hz, dy);

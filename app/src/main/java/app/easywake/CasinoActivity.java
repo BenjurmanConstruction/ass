@@ -53,6 +53,8 @@ public class CasinoActivity extends Activity {
     static final String GARAGE = "casinoGarage";
     private String lastGarage = "";
     private int garageTick;
+    /** Standing in the city as last saved (CasinoLife.rep). */
+    private int lastRep;
     static final String FLAGS = "casinoFlags", PICKS = "lockpicks", STYLE = "casinoStyle",
             WEAPON = "casinoWeapon";
     private MapView mapView;
@@ -351,6 +353,7 @@ public class CasinoActivity extends Activity {
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         CasinoWorld.today = Progress.today();
         world = new CasinoWorld(System.nanoTime());
+        world.life.rep = lastRep = Math.max(0, Prefs.getInt(this, "cityRep", 0));
         String saved = Prefs.getString(this, FLAGS);
         if (saved != null) {
             String day = "@" + CasinoWorld.today;
@@ -1400,7 +1403,11 @@ public class CasinoActivity extends Activity {
                     timesDone(all[i]) > 0 ? "  •  done " + timesDone(all[i]) + "x, best: "
                             + (best == null ? "?" : best) : "");
         }
-        new AlertDialog.Builder(this).setTitle("Contracts")
+        String standing;
+        synchronized (world) {
+            standing = world.life.standing();
+        }
+        new AlertDialog.Builder(this).setTitle("Contracts  •  Standing: " + standing)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
@@ -1683,6 +1690,11 @@ public class CasinoActivity extends Activity {
                     p.setTextSize(12 * d);
                     c.drawText(t.name, x, y - 9 * d, p);
                     p.setTextSize(10 * d);
+                }
+                if (world.life.goalOn) {
+                    p.setColor(0xFFFFC83A);
+                    c.drawCircle(ox + (world.life.goalX - CasinoWorld.WX0) * k,
+                            oy + (world.life.goalZ - CasinoWorld.WZ0) * k, 6 * d, p);
                 }
                 CasinoWorld.Person me = world.player;
                 float x = ox + (me.x - CasinoWorld.WX0) * k, y = oy + (me.z - CasinoWorld.WZ0) * k;
@@ -2193,6 +2205,16 @@ public class CasinoActivity extends Activity {
                 } else {
                     Sfx.engine(CasinoActivity.this, false, 0, 0);
                 }
+                // Standing in the city is kept as it changes.
+                if (world.life.rep != lastRep) {
+                    final int r = lastRep = world.life.rep;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            Prefs.putInt(CasinoActivity.this, "cityRep", r);
+                        }
+                    });
+                }
                 // Keep the garage's contents saved as cars come and go.
                 if (++garageTick % 90 == 0 && world.flags.contains("own:garage")) {
                     final String gs = world.garageSave();
@@ -2638,6 +2660,9 @@ public class CasinoActivity extends Activity {
         private int coupons = -1, shownGain;
         private long couponsAt, gainUntil;
         private String targetLine;
+        /** The odd job in hand (CasinoLife): its line of text and where its marker is. */
+        private String goalLine;
+        private float goalX, goalZ;
         private List<CasinoWorld.Action> actions = new ArrayList<>();
         private String message;
         private long messageUntil;
@@ -2682,7 +2707,15 @@ public class CasinoActivity extends Activity {
                             world.contract.name, CasinoPlaces.placeName(world.targetP.x,
                                     world.targetP.z),
                             Math.round(CasinoWorld.dist(world.targetP, world.player)));
-                    tracker(c, w, h);
+                    tracker(c, w, h, world.targetP.x, CasinoWorld.headY(world.targetP) + 0.35f,
+                            world.targetP.z, 0xFFFF2A2A);
+                }
+                goalLine = world.life.goalOn ? world.life.goalLine : null;
+                if (goalLine != null) {
+                    goalX = world.life.goalX;
+                    goalZ = world.life.goalZ;
+                    // The contract's marker comes first; a job's shows when there's none.
+                    if (targetLine == null) tracker(c, w, h, goalX, 2.2f, goalZ, 0xFFFFC83A);
                 }
                 drawMinimap(c);
                 paint.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2786,6 +2819,14 @@ public class CasinoActivity extends Activity {
                 paint.setTextSize(13 * d);
                 paint.setColor(0xFFFF6A6A);
                 c.drawText(targetLine, w / 2f, 22 * d, paint);
+            } else if (goalLine != null) {
+                paint.setTextSize(13 * d);
+                float tw = paint.measureText(goalLine);
+                paint.setColor(0x99000000);
+                c.drawRoundRect(new RectF(w / 2f - tw / 2 - 8 * d, 8 * d, w / 2f + tw / 2 + 8 * d,
+                        28 * d), 10 * d, 10 * d, paint);
+                paint.setColor(0xFFFFD45A);
+                c.drawText(goalLine, w / 2f, 22 * d, paint);
             }
             if (suspicion > 0.01f || alarm || trespass) {
                 float cx = w / 2f, cy = (target != null ? 52 : 34) * d;
@@ -3289,6 +3330,19 @@ public class CasinoActivity extends Activity {
                 paint.setColor(0xFFFF2A2A);
                 c.drawCircle(cx + o[0], cy + o[1], pulse, paint);
             }
+            // An odd job's marker, in gold, pinned to the edge the same way.
+            if (world.life.goalOn) {
+                toMini(world.life.goalX - me.x, world.life.goalZ - me.z, yaw, k, o);
+                float l = (float) Math.hypot(o[0], o[1]);
+                float max = r - 6 * d;
+                if (l > max) {
+                    o[0] *= max / l;
+                    o[1] *= max / l;
+                }
+                paint.setColor(0xFFFFC83A);
+                c.drawCircle(cx + o[0], cy + o[1],
+                        3.5f * d + (float) Math.abs(Math.sin(world.time * 3)) * 1.5f * d, paint);
+            }
             // You.
             float rel = me.yaw - yaw;
             Path arrow = new Path();
@@ -3304,12 +3358,14 @@ public class CasinoActivity extends Activity {
             c.drawText(CasinoPlaces.placeName(me.x, me.z), cx, cy + r + 15 * d, paint);
         }
 
-        /** A red marker on the target, or an arrow at the screen edge pointing to them. */
-        private void tracker(Canvas c, int w, int h) {
-            CasinoWorld.Person t = world.targetP;
+        /**
+         * A marker over a place or person (red for a contract's target, gold for an odd
+         * job), or an arrow at the screen edge pointing the way.
+         */
+        private void tracker(Canvas c, int w, int h, float tx, float ty, float tz, int color) {
             float[] o = new float[3];
-            int meters = Math.round(CasinoWorld.dist(t, world.player));
-            boolean on = CasinoWorld.Mat.project(vpCopy, t.x, CasinoWorld.headY(t) + 0.35f, t.z,
+            int meters = Math.round((float) Math.hypot(tx - world.player.x, tz - world.player.z));
+            boolean on = CasinoWorld.Mat.project(vpCopy, tx, ty, tz,
                     w, h, o) && o[0] > 30 * d && o[0] < w - 30 * d && o[1] > 70 * d
                     && o[1] < h - 30 * d;
             paint.setTextSize(12 * d);
@@ -3321,14 +3377,14 @@ public class CasinoActivity extends Activity {
                 dia.lineTo(o[0], o[1] + sz);
                 dia.lineTo(o[0] - sz * 0.7f, o[1]);
                 dia.close();
-                paint.setColor(0xFFFF2A2A);
+                paint.setColor(color);
                 c.drawPath(dia, paint);
                 paint.setColor(0xFFFFFFFF);
                 c.drawText(meters + " m", o[0], o[1] - sz - 4 * d, paint);
                 return;
             }
             float[] m = new float[2];
-            toMini(t.x - world.player.x, t.z - world.player.z, world.camYaw, 1, m);
+            toMini(tx - world.player.x, tz - world.player.z, world.camYaw, 1, m);
             float ang = (float) Math.atan2(m[0], -m[1]);
             float rx = w * 0.42f, ry = h * 0.36f;
             float px = w / 2f + (float) Math.sin(ang) * rx;
@@ -3340,7 +3396,7 @@ public class CasinoActivity extends Activity {
             a.lineTo(px - sy * L * 0.6f, py + sx * L * 0.6f);
             a.lineTo(px + sy * L * 0.6f, py - sx * L * 0.6f);
             a.close();
-            paint.setColor(0xEEFF2A2A);
+            paint.setColor((color & 0x00FFFFFF) | 0xEE000000);
             c.drawPath(a, paint);
             paint.setColor(0xFFFFFFFF);
             c.drawText(meters + " m", px - sx * 12 * d, py - sy * 12 * d + 4 * d, paint);
